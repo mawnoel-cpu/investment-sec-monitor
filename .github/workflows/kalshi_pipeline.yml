@@ -1,17 +1,9 @@
 name: FT Game Kalshi Monitor
 
+# Paused at the user's request on 2026-11-28 after the FT game ended.
+# Automatic events are removed and all jobs are disabled. Revert this commit to resume.
 on:
   workflow_dispatch:
-  pull_request:
-    paths: ['ft_kalshi_*.py', 'tests/test_kalshi*.py', '.github/workflows/kalshi_pipeline.yml']
-  push:
-    branches: [main]
-    paths: ['ft_kalshi_*.py', 'tests/test_kalshi*.py', '.github/workflows/kalshi_pipeline.yml']
-  schedule:
-    # 10:50 Toronto, allowing for observed 2-4h GitHub scheduling delays.
-    # Same single daily collector. On-time data remain <4h old at the 14:45 review.
-    - cron: '50 14 * 10 1-5'
-    - cron: '50 15 1-27 11 1-5'
 
 permissions:
   contents: read
@@ -22,6 +14,7 @@ concurrency:
 
 jobs:
   collect-kalshi:
+    if: ${{ false }} # FT game paused; blocks manual dispatch too.
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:

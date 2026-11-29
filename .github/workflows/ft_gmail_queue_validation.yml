@@ -1,13 +1,8 @@
 name: Validate FT Gmail Queue Offline
 
+# Paused at the user's request on 2026-11-28 after the FT game ended.
+# Automatic events are removed and all jobs are disabled. Revert this commit to resume.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "apps-script/FT_Gmail_Queue.gs"
-      - "apps-script/README.md"
-      - "tests/test_ft_gmail_queue.cjs"
-      - ".github/workflows/ft_gmail_queue_validation.yml"
   workflow_dispatch:
 
 permissions:
@@ -15,6 +10,7 @@ permissions:
 
 jobs:
   queue-tests:
+    if: ${{ false }} # FT game paused; blocks manual dispatch too.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

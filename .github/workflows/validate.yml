@@ -1,20 +1,16 @@
 name: Validate feeds offline
 
+# Paused at the user's request on 2026-11-28 after the FT game ended.
+# Automatic events are removed and all jobs are disabled. Revert this commit to resume.
 on:
   workflow_dispatch:
-  pull_request:
-  push:
-    branches: [main]
-    paths:
-      - "**.py"
-      - "requirements.txt"
-      - ".github/workflows/**"
 
 permissions:
   contents: read
 
 jobs:
   validate:
+    if: ${{ false }} # FT game paused; blocks manual dispatch too.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
