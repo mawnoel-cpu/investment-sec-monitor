@@ -41,7 +41,7 @@ jobs:
           db=sqlite3.connect(':memory:')
           db.execute('create table bars(symbol text, basis text, session text, payload text, sha text, primary key(symbol,basis,session))')
           results=[]
-          for symbol,mic in [('AAPL','XNAS'),('SPY','ARCX')]:
+          for symbol,mic in [('AAPL','XNGS'),('SPY','ARCX')]:
               for adjust in ('none','all'):
                   d,credits=fetch(symbol,mic,adjust,'2026-12-01','2026-12-11')
                   m=d.get('meta',{}); rows=d.get('values',[]); dates={v['datetime'] for v in rows}
