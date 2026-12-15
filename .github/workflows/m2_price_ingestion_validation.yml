@@ -1,0 +1,71 @@
+name: M2.1b bounded non-display price ingestion validation
+on:
+  push:
+    branches: [m2-1a-sec-validation]
+    paths: [.github/workflows/m2_price_ingestion_validation.yml]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check exact session completeness, metadata and temporary database
+        env:
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os, json, time, urllib.request, urllib.parse, urllib.error, sqlite3, hashlib
+          from decimal import Decimal
+          from datetime import date,timedelta
+          key=os.environ.get('TWELVE_DATA_API_KEY','')
+          if not key: raise SystemExit('BLOCKED: secret unavailable')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect)
+          def fetch(symbol,mic,adjust,start,end):
+              time.sleep(9)
+              params={'symbol':symbol,'mic_code':mic,'interval':'1day','start_date':start,'end_date':end,'outputsize':5000,'order':'asc','adjust':adjust}
+              req=urllib.request.Request('https://api.twelvedata.com/time_series?'+urllib.parse.urlencode(params),headers={'Authorization':'apikey '+key,'Accept':'application/json'})
+              try:
+                  with opener.open(req,timeout=20) as r:
+                      d=json.loads(r.read(1000000)); credits=r.headers.get('api-credits-used')
+              except urllib.error.HTTPError as e: raise SystemExit('Provider HTTP '+str(e.code)) from None
+              except Exception as e: raise SystemExit('Provider transport '+type(e).__name__) from None
+              if d.get('status')!='ok': raise SystemExit('Provider declined request; code '+str(d.get('code')))
+              return d,credits
+          expected={'2026-12-01','2026-12-02','2026-12-03','2026-12-04','2026-12-07','2026-12-08','2026-12-09','2026-12-10'}
+          db=sqlite3.connect(':memory:')
+          db.execute('create table bars(symbol text, basis text, session text, payload text, sha text, primary key(symbol,basis,session))')
+          results=[]
+          for symbol,mic in [('AAPL','XNAS'),('SPY','ARCX')]:
+              for adjust in ('none','all'):
+                  d,credits=fetch(symbol,mic,adjust,'2026-12-01','2026-12-11')
+                  m=d.get('meta',{}); rows=d.get('values',[]); dates={v['datetime'] for v in rows}
+                  # December 11 is an explicit boundary probe; it is never included in the target range.
+                  extra=dates-expected
+                  meta_ok=m.get('symbol')==symbol and m.get('mic_code')==mic and m.get('currency')=='USD' and m.get('interval')=='1day' and m.get('exchange_timezone')=='America/New_York'
+                  valid=meta_ok and expected<=dates and extra<={'2026-12-11'} and len(dates)==len(rows)
+                  if valid:
+                      with db:
+                          for v in rows:
+                              if v['datetime'] not in expected: continue
+                              o,h,l,c=[Decimal(v[k]) for k in ('open','high','low','close')]
+                              if not all(x.is_finite() and x>0 for x in (o,h,l,c)) or not l<=min(o,c)<=max(o,c)<=h: raise SystemExit('Invalid OHLC')
+                              if v.get('volume') not in (None,''):
+                                  vol=Decimal(v['volume'])
+                                  if not vol.is_finite() or vol<0 or vol!=vol.to_integral_value():raise SystemExit('Invalid volume')
+                              p=json.dumps(v,sort_keys=True,separators=(',',':')); sh=hashlib.sha256(p.encode()).hexdigest()
+                              for _ in range(2):db.execute('insert or ignore into bars values(?,?,?,?,?)',(symbol,adjust,v['datetime'],p,sh))
+                  out={'symbol':symbol,'basis':adjust,'identity_pass':meta_ok,'returned':len(rows),'required_sessions':len(expected),'missing_sessions':len(expected-dates),'boundary_returned':bool(extra),'pass':valid,'credits_used':credits}
+                  results.append(out);print('PRICE_INGEST_CHECK '+json.dumps(out),flush=True)
+          n=db.execute('select count(*) from bars').fetchone()[0]
+          readback=all(hashlib.sha256(p.encode()).hexdigest()==h for p,h in db.execute('select payload,sha from bars'))
+          ok=all(r['pass'] for r in results) and n==32 and readback and db.execute('pragma integrity_check').fetchone()[0]=='ok'
+          db.close()
+          print('PRICE_INGEST_SUMMARY '+json.dumps({'pass':ok,'rows_in_memory':n,'readback':readback,'duplicates':n!=32 if all(r['pass'] for r in results) else None,'requests':len(results),'raw_prices_retained':False,'raw_prices_displayed':False,'adjustment_semantics_verified':False,'full_app_adapter_tested':False}),flush=True)
+          if not ok:raise SystemExit(1)
+          PY
