@@ -1,0 +1,39 @@
+name: M2 analytics connectivity
+on:
+  push:
+    branches: [m2-1a-sec-validation]
+    paths: [.github/workflows/m2_analytics_connectivity.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'psycopg[binary]==3.2.13'
+      - env:
+          DATABASE_URL: ${{ secrets.M2_ANALYTICS_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os, ssl, psycopg, json
+          from psycopg.conninfo import conninfo_to_dict
+          try:
+              d=conninfo_to_dict(os.environ['DATABASE_URL'])
+              assert d.get('host','').endswith('.neon.tech')
+              assert d.get('user')=='m2_analytics_reader' and d.get('dbname')=='neondb'
+              assert set(d)<= {'host','port','user','password','dbname','sslmode','channel_binding'}
+              d.update(sslmode='verify-full',sslrootcert=ssl.get_default_verify_paths().cafile,gssencmode='disable',connect_timeout=15)
+              with psycopg.connect(**d,prepare_threshold=None) as c:
+                  c.execute('SET TRANSACTION READ ONLY')
+                  row=c.execute("""SELECT current_user, current_setting('transaction_read_only'), count(*) FILTER (WHERE has_table_privilege(current_user,c.oid,'SELECT')),count(*) FILTER (WHERE has_table_privilege(current_user,c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')),has_schema_privilege(current_user,'m2_source','CREATE'),has_schema_privilege(current_user,'m2_research','USAGE'),pg_has_role(current_user,'neon_superuser','MEMBER') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='m2_source' AND c.relkind='r'""").fetchone()
+                  assert row==('m2_analytics_reader','on',9,0,False,False,False)
+                  counts=c.execute("SELECT (SELECT count(*) FROM m2_source.sec_facts),(SELECT count(*) FROM m2_source.macro_observations)").fetchone()
+                  assert min(counts)>0
+                  print('ANALYTICS_RECEIPT '+json.dumps(dict(pass_=True,tls_verify_full=True,read_only=True,readable=9,writable=0,source_readback=True)))
+          except Exception as e:
+              print('ANALYTICS_FAILURE '+type(e).__name__)
+              raise SystemExit(1) from None
+          PY
