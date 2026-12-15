@@ -83,25 +83,48 @@ def persist(rows):
                 args=tuple(record[cols.index(k)] for k in keys)
                 if not equal(name,record,db.execute(select,args).fetchone()):raise ValueError('postcommit readback mismatch')
     return counts
+# One established benchmark issuer per legacy sector, with Apple retained.
+# SEC adapter independently checks CIK and ticker against submissions.
+UNIVERSE=(
+('XLK','AAPL','0000320193'),('XLK','MSFT','0000789019'),
+('XLC','META','0001326801'),('XLY','AMZN','0001018724'),
+('XLP','WMT','0000104169'),('XLE','XOM','0000034088'),
+('XLF','JPM','0000019617'),('XLV','LLY','0000059478'),
+('XLI','CAT','0000018230'),('XLB','LIN','0001707925'),
+('XLU','NEE','0000753308'),('XLRE','PLD','0001045609'))
 def run():
-    # Secret/privileges checked before collecting anything.
     with connect_pg() as pg:
         pg.execute('SET TRANSACTION READ ONLY')
         preflight(pg)
-    db=connect(':memory:')
-    sec.init_sec(db)
-    macro.init_macro(db)
     since=(datetime.now(timezone.utc).date()-timedelta(days=90)).isoformat()
-    sr=sec.collect(db,[{'ticker':'AAPL','cik':'0000320193'}],since,mode='SOURCE')
-    # Deliberate policy exclusion, not an outage: FRED values not collected or stored.
-    loaders=macro.legacy_loaders()
-    loaders['FRED']=lambda stamp:([],['FRED storage not authorized'])
-    mr=macro.collect(db,loaders,mode='SOURCE')
-    rows=read_rows(db,SEC+MACRO)
-    counts=persist(rows)
-    report={'sec_status':sr['status'],'macro_status':mr['status'],'macro_policy_exclusions':['FRED'],'counts':counts,'postcommit_readback':True,'decision_eligible':False,'source_scope':'AAPL recent filings and selected XBRL; EIA/CFTC only; local receipt counts are not global insert counts'}
-    print('SOURCE_INGESTION '+json.dumps(report,separators=(',',':')),flush=True)
-    if sr['status']!='COMPLETE' or any(x['status']!='COMPLETE' for x in mr['results'] if x['source'] in ('EIA','CFTC')):raise RuntimeError('Incomplete source coverage; receipt preserved')
+    result=[]
+    # Separate issuer transactions and failure isolation; no unchecked bulk universe.
+    for sector,ticker,cik in UNIVERSE:
+        try:
+            with connect(':memory:') as db:
+                sec.init_sec(db)
+                sr=sec.collect(db,[{'ticker':ticker,'cik':cik}],since,mode='SOURCE')
+                counts=persist(read_rows(db,SEC))
+            item={'sector':sector,'ticker':ticker,'status':sr['status'],'counts':counts}
+        except Exception as e:
+            item={'sector':sector,'ticker':ticker,'status':'FAILED','error_type':type(e).__name__}
+        result.append(item)
+        print('ISSUER_INGESTION '+json.dumps(item,separators=(',',':')),flush=True)
+    mr=None
+    try:
+        with connect(':memory:') as db:
+            macro.init_macro(db)
+            loaders=macro.legacy_loaders()
+            loaders['FRED']=lambda stamp:([],['FRED storage not authorized'])
+            mr=macro.collect(db,loaders,mode='SOURCE')
+            counts=persist(read_rows(db,MACRO))
+        macro_report={'status':mr['status'],'counts':counts,'policy_exclusions':['FRED'],'included_complete':all(x['status']=='COMPLETE' for x in mr['results'] if x['source'] in ('EIA','CFTC'))}
+    except Exception as e:
+        macro_report={'status':'FAILED','error_type':type(e).__name__,'included_complete':False}
+    sectors=sorted({x['sector'] for x in result if x['status']=='COMPLETE'})
+    report={'issuers_requested':len(UNIVERSE),'issuers_complete':sum(x['status']=='COMPLETE' for x in result),'sectors_complete':sectors,'macro':macro_report,'decision_eligible':False,'scope':'90-day SEC discovery and selected reported facts; EIA/CFTC provisional age; no FRED persistence'}
+    print('EXPANDED_SOURCE_INGESTION '+json.dumps(report,separators=(',',':')),flush=True)
+    if report['issuers_complete']!=len(UNIVERSE) or len(sectors)!=11 or not macro_report['included_complete']:raise RuntimeError('Partial coverage; successful issuer commits preserved')
 if __name__=='__main__':
     try:run()
     except Exception as e:raise SystemExit('Source ingestion not certified: '+type(e).__name__) from None
