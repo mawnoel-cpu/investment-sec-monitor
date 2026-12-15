@@ -1,0 +1,45 @@
+name: M2.1e Neon read-only connection validation
+on:
+  push:
+    branches: [m2-1a-sec-validation]
+    paths: [.github/workflows/m2_neon_connectivity.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'psycopg[binary]>=3.2,<4'
+      - name: Validate hosted fixture database using restricted credentials
+        env:
+          M2_DATABASE_URL: ${{ secrets.M2_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os,json
+          import psycopg
+          from psycopg.conninfo import conninfo_to_dict
+          dsn=os.environ.get('M2_DATABASE_URL','')
+          if not dsn: raise SystemExit('BLOCKED: M2_DATABASE_URL not configured')
+          try:
+              p=conninfo_to_dict(dsn)
+              if set(p)-{'host','port','dbname','user','password','sslmode','channel_binding'}: raise ValueError('Unsupported connection option')
+              host=p.get('host','')
+              if not host.endswith('.neon.tech') or ',' in host or '-pooler.' in host or p.get('dbname')!='neondb' or p.get('user')!='m2_fixture_reader' or not p.get('password'):raise ValueError('Unexpected database or role')
+              with psycopg.connect(dsn,sslmode='verify-full',sslrootcert='/etc/ssl/certs/ca-certificates.crt',connect_timeout=15) as db:
+                  db.execute('SET TRANSACTION READ ONLY')
+                  db.execute("SET LOCAL statement_timeout = '10s'")
+                  role,db_name,version,ro,ssl=db.execute("SELECT current_user,current_database(),current_setting('server_version_num'),current_setting('transaction_read_only'),(SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid())").fetchone()
+                  rows=db.execute("SELECT id,version,payload::jsonb->>'status' FROM m2_research.migration_receipts").fetchall()
+                  readable,writable=db.execute("SELECT count(*) FILTER (WHERE has_table_privilege(current_user,format('%I.%I',schemaname,tablename),'SELECT')),count(*) FILTER (WHERE has_table_privilege(current_user,format('%I.%I',schemaname,tablename),'INSERT,UPDATE,DELETE,TRUNCATE')) FROM pg_tables WHERE schemaname='m2_research'").fetchone()
+                  elevated,admin,create=db.execute("SELECT rolcreatedb OR rolcreaterole OR rolsuper OR rolbypassrls,pg_has_role(current_user,'neon_superuser','MEMBER'),has_schema_privilege(current_user,'m2_research','CREATE') FROM pg_roles WHERE rolname=current_user").fetchone()
+                  valid=role=='m2_fixture_reader' and db_name=='neondb' and int(version)//10000==18 and ro=='on' and ssl is True and rows==[('0e93d359d2e32bb8fa240a6a53b770750530aa518b742f5f1e3fece2e94cec48','M2-0.6-fixture-1','COMPLETE_FIXTURE_ONLY')] and readable==18 and writable==0 and not any((elevated,admin,create))
+                  print('NEON_CONNECTIVITY '+json.dumps({'pass':valid,'server_major':int(version)//10000,'tls_verified':ssl is True,'transaction_read_only':ro=='on','receipt_match':rows==[('0e93d359d2e32bb8fa240a6a53b770750530aa518b742f5f1e3fece2e94cec48','M2-0.6-fixture-1','COMPLETE_FIXTURE_ONLY')],'readable_tables':readable,'writable_tables':writable,'elevated':bool(elevated or admin or create),'data_changed':False}),flush=True)
+                  if not valid: raise RuntimeError('Verification failed')
+          except Exception as e:
+              raise SystemExit('Connection not certified: '+type(e).__name__) from None
+          PY
