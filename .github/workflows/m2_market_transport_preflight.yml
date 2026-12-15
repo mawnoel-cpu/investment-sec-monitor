@@ -1,0 +1,38 @@
+name: M2.1b market data transport preflight (one shot)
+on:
+  push:
+    branches: [m2-1a-sec-validation]
+    paths: [.github/workflows/m2_market_transport_preflight.yml]
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inspect credential presence and official public demo transport only
+        env:
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+        run: |
+          python - <<'PY'
+          import json,os,urllib.request,urllib.parse,urllib.error
+          print('MARKET_PREFLIGHT '+json.dumps({'credential_configured':bool(os.environ.get('TWELVE_DATA_API_KEY','')),'entitlement_confirmed':False,'personal_key_used':False}))
+          url='https://api.twelvedata.com/time_series?'+urllib.parse.urlencode({'symbol':'AAPL','interval':'1day','outputsize':5,'adjust':'none'})
+          req=urllib.request.Request(url,headers={'Authorization':'apikey demo','Accept':'application/json'})
+          try:
+              with urllib.request.urlopen(req,timeout=20) as res:
+                  if res.geturl()!=url: raise ValueError('redirect')
+                  raw=res.read(1000001)
+                  if len(raw)>1000000: raise ValueError('oversize')
+                  data=json.loads(raw)
+                  print('MARKET_DEMO '+json.dumps({'http':res.status,'provider_status':data.get('status'),'row_count':len(data.get('values',[])),'metadata_present':bool(data.get('meta')),'mode':'PUBLIC_DEMO_ONLY','data_persisted':False}))
+          except urllib.error.HTTPError as exc:
+              print('MARKET_DEMO '+json.dumps({'http':exc.code,'mode':'PUBLIC_DEMO_ONLY','data_persisted':False}))
+              raise SystemExit(1)
+          except Exception as exc:
+              print('MARKET_DEMO '+json.dumps({'error':type(exc).__name__,'mode':'PUBLIC_DEMO_ONLY','data_persisted':False}))
+              raise SystemExit(1)
+          PY
