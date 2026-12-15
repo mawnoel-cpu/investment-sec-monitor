@@ -1,0 +1,17 @@
+CREATE TABLE observations (id TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK(mode IN ('FIXTURE','ARCHIVE')), kind TEXT NOT NULL, instrument TEXT NOT NULL, observed_at TEXT NOT NULL, available_at TEXT, collected_at TEXT, source TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE TABLE receipts (id TEXT PRIMARY KEY, mode TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE TABLE decisions (id TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK(mode='FIXTURE'), asof TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE TABLE decision_inputs (decision_id TEXT REFERENCES decisions(id), observation_id TEXT REFERENCES observations(id), PRIMARY KEY(decision_id,observation_id));
+CREATE TABLE sec_snapshots(id TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK(mode IN ('FIXTURE','SOURCE')), url TEXT NOT NULL, fetched_at TEXT NOT NULL, sha256 TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE TABLE sec_filings(mode TEXT NOT NULL, cik TEXT NOT NULL, accession TEXT NOT NULL, ticker TEXT NOT NULL, first_seen TEXT NOT NULL, payload TEXT NOT NULL, snapshot_id TEXT NOT NULL REFERENCES sec_snapshots(id), PRIMARY KEY(mode,cik,accession));
+CREATE TABLE sec_facts(mode TEXT NOT NULL, id TEXT NOT NULL, cik TEXT NOT NULL, accession TEXT NOT NULL, first_seen TEXT NOT NULL, payload TEXT NOT NULL, snapshot_id TEXT NOT NULL REFERENCES sec_snapshots(id), PRIMARY KEY(mode,id), FOREIGN KEY(mode,cik,accession) REFERENCES sec_filings(mode,cik,accession));
+CREATE TABLE sec_runs(id TEXT PRIMARY KEY, mode TEXT NOT NULL, status TEXT NOT NULL, started_at TEXT NOT NULL, completed_at TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE TABLE sec_run_snapshots(run_id TEXT REFERENCES sec_runs(id), snapshot_id TEXT REFERENCES sec_snapshots(id), PRIMARY KEY(run_id,snapshot_id));
+CREATE TABLE price_runs(id TEXT PRIMARY KEY,mode TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL);
+CREATE TABLE price_snapshots(id TEXT PRIMARY KEY,run_id TEXT REFERENCES price_runs(id),mode TEXT NOT NULL,request TEXT NOT NULL,fetched_at TEXT NOT NULL,sha256 TEXT NOT NULL,payload TEXT NOT NULL);
+CREATE TABLE price_bars(mode TEXT NOT NULL,provider TEXT NOT NULL,instrument TEXT NOT NULL,session TEXT NOT NULL,basis TEXT NOT NULL,vintage TEXT NOT NULL,payload TEXT NOT NULL,snapshot_id TEXT NOT NULL REFERENCES price_snapshots(id),PRIMARY KEY(mode,provider,instrument,session,basis,vintage));
+CREATE TABLE macro_runs(id TEXT PRIMARY KEY,mode TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL);
+CREATE TABLE macro_batches(id TEXT PRIMARY KEY,run_id TEXT NOT NULL REFERENCES macro_runs(id),source TEXT NOT NULL,sha256 TEXT NOT NULL,payload TEXT NOT NULL);
+CREATE TABLE macro_observations(mode TEXT NOT NULL,identity TEXT NOT NULL,vintage TEXT NOT NULL,payload TEXT NOT NULL,batch_id TEXT NOT NULL REFERENCES macro_batches(id),PRIMARY KEY(mode,identity,vintage));
+CREATE TABLE gmail_import_runs(id TEXT PRIMARY KEY,mode TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL);
+CREATE TABLE gmail_research(mode TEXT NOT NULL,evidence_id TEXT NOT NULL,message_id TEXT NOT NULL,canonical_key TEXT NOT NULL,sha TEXT NOT NULL,payload TEXT NOT NULL,run_id TEXT NOT NULL REFERENCES gmail_import_runs(id),PRIMARY KEY(mode,evidence_id),UNIQUE(mode,message_id),UNIQUE(mode,canonical_key));

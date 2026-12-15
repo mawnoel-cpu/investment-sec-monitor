@@ -1,0 +1,42 @@
+name: M2.1e PostgreSQL migration validation
+on:
+  push:
+    branches: [m2-1a-sec-validation]
+    paths: [.github/workflows/m2_postgres_validation.yml]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixture_owner
+          POSTGRES_PASSWORD: fixture_ci_only
+          POSTGRES_DB: m2_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture_owner -d m2_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'psycopg[binary]>=3.2,<4'
+      - name: Migrate exact app schema, test atomic rollback, hash readback and read-only role
+        working-directory: m2_validation/postgres
+        env:
+          PG_FIXTURE_DSN: host=127.0.0.1 port=5432 dbname=m2_fixture user=fixture_owner password=fixture_ci_only
+        run: python test_live_postgres.py
+      - name: Retain validation receipt only
+        uses: actions/upload-artifact@v4
+        with:
+          name: m2-postgres-validation
+          path: m2_validation/postgres/postgres_validation_receipt.json
+          retention-days: 7
