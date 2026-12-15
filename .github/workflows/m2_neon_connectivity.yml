@@ -29,8 +29,8 @@ jobs:
               p=conninfo_to_dict(dsn)
               if set(p)-{'host','port','dbname','user','password','sslmode','channel_binding'}: raise ValueError('Unsupported connection option')
               host=p.get('host','')
-              if not host.endswith('.neon.tech') or ',' in host or '-pooler.' in host or p.get('dbname')!='neondb' or p.get('user')!='m2_fixture_reader' or not p.get('password'):raise ValueError('Unexpected database or role')
-              with psycopg.connect(dsn,sslmode='verify-full',sslrootcert='/etc/ssl/certs/ca-certificates.crt',connect_timeout=15) as db:
+              if not host.endswith('.neon.tech') or ',' in host or p.get('dbname')!='neondb' or p.get('user')!='m2_fixture_reader' or not p.get('password'):raise ValueError('Unexpected database or role')
+              with psycopg.connect(dsn,sslmode='verify-full',sslrootcert='/etc/ssl/certs/ca-certificates.crt',connect_timeout=15,prepare_threshold=None) as db:
                   db.execute('SET TRANSACTION READ ONLY')
                   db.execute("SET LOCAL statement_timeout = '10s'")
                   role,db_name,version,ro,ssl=db.execute("SELECT current_user,current_database(),current_setting('server_version_num'),current_setting('transaction_read_only'),(SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid())").fetchone()
