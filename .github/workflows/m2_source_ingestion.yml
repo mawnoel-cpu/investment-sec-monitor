@@ -1,0 +1,42 @@
+name: M2.1f bounded source ingestion
+on:
+  push:
+    branches: [m2-1a-sec-validation]
+    paths: [.github/workflows/m2_source_ingestion.yml]
+permissions:
+  contents: read
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt 'psycopg[binary]>=3.2,<4'
+      - name: Offline syntax and import checks
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          python -m py_compile m2_validation/source_writer.py
+          cd m2_validation
+          python - <<'PY'
+          import source_writer as w
+          assert len(w.SEC)==5 and len(w.MACRO)==3
+          for name in w.TABLES: w.queries(name)
+          assert w.equal('sec_filings',('SOURCE','1','a','T','time1','{}','snap1'),('SOURCE','1','a','T','time2','{}','snap2'))
+          assert not w.equal('sec_filings',('SOURCE','1','a','T','time1','{}','snap1'),('SOURCE','1','a','T','time2','{"changed":true}','snap2'))
+          print('OFFLINE_SOURCE_WRITER PASS')
+          PY
+      - name: Bounded source ingestion, no trading
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
+          SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
+        run: |
+          if [ -z "$M2_COLLECTOR_DATABASE_URL" ]; then
+            echo 'BLOCKED: M2_COLLECTOR_DATABASE_URL not configured'
+            exit 1
+          fi
+          python m2_validation/source_writer.py
