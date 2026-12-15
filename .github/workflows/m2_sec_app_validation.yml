@@ -1,0 +1,74 @@
+name: M2.1a actual adapter database validation
+on:
+  push:
+    branches: [m2-1a-sec-validation]
+    paths: [.github/workflows/m2_sec_app_validation.yml]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'requests>=2.32.4,<3'
+      - name: Verify exact source hashes and exercise app database twice
+        env:
+          SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
+        working-directory: m2_validation
+        run: |
+          python - <<'PY'
+          import hashlib,json,os,sqlite3
+          from pathlib import Path
+          from engine import connect,digest
+          from sec_adapter import init_sec,collect,summary
+          hashes={name:hashlib.sha256(Path(name).read_bytes()).hexdigest() for name in ('sec_adapter.py','engine.py')}
+          assert hashes=={'sec_adapter.py':'bc2889bcdc8ba587c91ab8a57d7d28efcce638c1d8529f22f4c722b0f795ec59','engine.py':'3fc5f706409b12e09f2b962dcbb4159a76b6383392f368ebad167ff13fe7ef02'}, hashes
+          universe=[{'ticker':'AAPL','cik':'0000320193'},{'ticker':'MSFT','cik':'0000789019'},{'ticker':'NVDA','cik':'0001045810'}]
+          dbpath='sec_validation.sqlite'
+          assert not Path(dbpath).exists()
+          db=connect(dbpath)
+          init_sec(db)
+          first=collect(db,universe,'2026-10-01')
+          before=summary(db)['modes']['SOURCE']['counts']
+          db.close()
+          db=connect(dbpath)
+          second=collect(db,universe,'2026-10-01')
+          after=summary(db)['modes']['SOURCE']['counts']
+          db.close()
+          db=connect(dbpath)
+          rows=db.execute('select payload,sha256 from sec_snapshots').fetchall()
+          hashes_match=all(digest(json.loads(r[0]))==r[1] for r in rows)
+          saved_runs=[json.loads(r[0]) for r in db.execute('select payload from sec_runs order by rowid')]
+          filings=[json.loads(r[0]) for r in db.execute('select payload from sec_filings')]
+          facts=[json.loads(r[0]) for r in db.execute('select payload from sec_facts')]
+          samples=[]
+          for u in universe:
+              fs=[f for f in facts if f['cik']==u['cik'] and f['tag']=='NetIncomeLoss' and f['unit']=='USD' and f['form'] in ('10-Q','10-K')]
+              if fs:
+                  f=max(fs,key=lambda x:(x['filed'],x['end'],x['start'] or ''))
+                  samples.append(dict(ticker=u['ticker'],**f))
+          no_trade=all(x.get('decision_eligible') is False for x in filings+facts) and db.execute('select count(*) from decisions').fetchone()[0]==0
+          no_duplicates=all(r['new_filings']==r['new_facts']==0 for r in second['results']) and all(before[k]==after[k] for k in ('sec_filings','sec_facts'))
+          integrity=db.execute('pragma integrity_check').fetchone()[0]
+          fk=len(db.execute('pragma foreign_key_check').fetchall())
+          passed=first['status']==second['status']=='COMPLETE' and len(samples)==3 and len(rows)==12 and hashes_match and saved_runs==[first,second] and no_trade and no_duplicates and integrity=='ok' and fk==0
+          report={'status':'PASS' if passed else 'PARTIAL','code_sha256':hashes,'first':first,'second':second,'before':before,'after':after,'snapshots_rehashed':len(rows),'hashes_match':hashes_match,'receipts_readback':saved_runs==[first,second],'no_duplicate_records':no_duplicates,'integrity':integrity,'foreign_key_errors':fk,'decision_isolation':no_trade,'samples':samples,'original_document_reconciliation':'not performed by this run','scope':'isolated validation; exact v0.2 SEC adapter and exact shared schema helpers'}
+          Path('app_validation_receipt.json').write_text(json.dumps(report,indent=2))
+          print('M2_APP_SEC_RESULT '+json.dumps(report,separators=(',',':')))
+          db.close()
+          if not passed: raise SystemExit(1)
+          PY
+      - name: Preserve public-source validation database and receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m2-sec-app-validation
+          path: |
+            m2_validation/sec_validation.sqlite
+            m2_validation/app_validation_receipt.json
+          retention-days: 7
+          if-no-files-found: warn
