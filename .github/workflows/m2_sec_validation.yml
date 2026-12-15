@@ -1,0 +1,73 @@
+name: M2.1a SEC source validation (one shot)
+on:
+  push:
+    branches: [m2-1a-sec-validation]
+    paths: [.github/workflows/m2_sec_validation.yml]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify official EDGAR access without touching FT systems
+        env:
+          SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, re, json, time, urllib.request, urllib.error, sqlite3, hashlib, tempfile
+          contact = os.environ.get('SEC_CONTACT_EMAIL','')
+          if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', contact):
+              raise SystemExit('BLOCKED: existing SEC contact configuration unavailable')
+          def get(url):
+              assert url.startswith(('https://data.sec.gov/','https://www.sec.gov/Archives/edgar/data/'))
+              time.sleep(0.8)
+              req=urllib.request.Request(url, headers={'User-Agent':'Investment Research SEC validation/0.2 '+contact, 'Accept':'application/json,text/html,*/*'})
+              try:
+                  with urllib.request.urlopen(req,timeout=25) as response:
+                      if response.geturl()!=url: raise RuntimeError('Unexpected redirect')
+                      raw=response.read(50_000_001)
+                      if len(raw)>50_000_000: raise RuntimeError('Response too large')
+                      return raw
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit('SEC HTTP '+str(exc.code)) from None
+              except urllib.error.URLError:
+                  raise SystemExit('SEC transport unavailable') from None
+          cik='0000320193'
+          u1='https://data.sec.gov/submissions/CIK'+cik+'.json'
+          u2='https://data.sec.gov/api/xbrl/companyfacts/CIK'+cik+'.json'
+          a,b=get(u1),get(u2)
+          s,f=json.loads(a),json.loads(b)
+          assert str(s['cik']).zfill(10)==cik and 'AAPL' in s['tickers'] and str(f['cik']).zfill(10)==cik
+          r=s['filings']['recent']
+          candidates={acc:i for i,acc in enumerate(r['accessionNumber']) if r['form'][i] in ('10-K','10-Q')}
+          tag='NetIncomeLoss'
+          facts=f['facts']['us-gaap'][tag]['units']['USD']
+          choices=[x for x in facts if x['accn'] in candidates and x['filed']==r['filingDate'][candidates[x['accn']]] and x['form']==r['form'][candidates[x['accn']]]]
+          assert choices, 'No matching filing/fact'
+          x=max(choices,key=lambda z:(z['filed'],z['end'],z.get('start','')))
+          i=candidates[x['accn']]
+          doc=r['primaryDocument'][i]
+          assert re.fullmatch(r'[A-Za-z0-9_.-]+',doc)
+          original='https://www.sec.gov/Archives/edgar/data/320193/'+x['accn'].replace('-','')+'/'+doc
+          html=get(original)
+          tag_present=b'us-gaap:NetIncomeLoss' in html
+          with tempfile.TemporaryDirectory() as d:
+              db=sqlite3.connect(d+'/smoke.sqlite')
+              db.execute('create table snapshots(url text primary key, sha text, payload blob)')
+              for url,raw in [(u1,a),(u2,b),(original,html)]:
+                  sha=hashlib.sha256(raw).hexdigest()
+                  db.execute('insert or ignore into snapshots values(?,?,?)',(url,sha,raw))
+                  db.execute('insert or ignore into snapshots values(?,?,?)',(url,sha,raw))
+                  got=db.execute('select sha,payload from snapshots where url=?',(url,)).fetchone()
+                  assert got[0]==sha and hashlib.sha256(got[1]).hexdigest()==sha
+              db.commit()
+              assert db.execute('select count(*) from snapshots').fetchone()[0]==3
+              assert db.execute('pragma integrity_check').fetchone()[0]=='ok'
+          print('SEC_SMOKE_RESULT '+json.dumps({'issuer':s['name'],'ticker':'AAPL','cik':cik,'accession':x['accn'],'form':x['form'],'filed':x['filed'],'tag':tag,'unit':'USD','value':x['val'],'start':x.get('start'),'end':x['end'],'original_url':original,'original_tag_present':tag_present,'snapshots_readback':3,'duplicate_test':'PASS','integrity':'ok','original_value_reconciled':False,'decision_eligible':False}))
+          assert tag_present, 'Original filing did not contain selected tag'
+          PY
