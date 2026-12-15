@@ -1,0 +1,59 @@
+name: M2.1b authorised market coverage probe
+on:
+  push:
+    branches: [m2-1a-sec-validation]
+    paths: [.github/workflows/m2_market_account_probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check personal Basic access (no price data retained or displayed)
+        env:
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os,json,time,urllib.request,urllib.parse,urllib.error,datetime
+          key=os.environ.get('TWELVE_DATA_API_KEY','')
+          if not key: raise SystemExit('BLOCKED: secret unavailable')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect)
+          results=[]
+          def probe(label,params):
+              # At most seven single-symbol requests per rolling minute.
+              if results: time.sleep(9)
+              url='https://api.twelvedata.com/time_series?'+urllib.parse.urlencode(params)
+              req=urllib.request.Request(url,headers={'Authorization':'apikey '+key,'Accept':'application/json'})
+              out={'label':label,'symbol':params['symbol'],'adjust':params.get('adjust'),'interval':params['interval']}
+              try:
+                  with opener.open(req,timeout=18) as res:
+                      raw=res.read(8000001)
+                      if len(raw)>8000000: raise ValueError('oversize')
+                      d=json.loads(raw); v=d.get('values',[]); m=d.get('meta',{})
+                      dates=[x.get('datetime','') for x in v if isinstance(x,dict) and x.get('datetime')]
+                      out.update(http=res.status,provider_status=d.get('status'),provider_code=d.get('code'),count=len(v),earliest=min(dates) if dates else None,latest=max(dates) if dates else None,metadata_symbol=m.get('symbol'),currency=m.get('currency'),exchange=m.get('exchange'),credits_used=res.headers.get('api-credits-used'),credits_left=res.headers.get('api-credits-left'))
+                      # Never print raw payload, price values, or provider error message.
+                      out['pass']=d.get('status')=='ok' and bool(dates) and m.get('symbol')==params['symbol'] and m.get('currency')=='USD'
+              except urllib.error.HTTPError as e:
+                  out.update(http=e.code,pass_=False);out['pass']=False
+              except Exception as e:
+                  out.update(error=type(e).__name__);out['pass']=False
+              results.append(out)
+              print('ACCOUNT_PROBE '+json.dumps(out),flush=True)
+              if out.get('http') in (401,403,429) or out.get('provider_code') in (401,403,429):
+                  print('ACCOUNT_STOP '+json.dumps({'reason':'auth, entitlement or rate limit','attempted':len(results)}),flush=True)
+                  raise SystemExit(1)
+          for s in ['SPY','XLK','XLC','XLY','XLP','XLE','XLF','XLV','XLI','XLB','XLU','XLRE']:
+              probe('daily_coverage',{'symbol':s,'interval':'1day','outputsize':65,'adjust':'none'})
+          probe('historical_raw',{'symbol':'AAPL','interval':'1day','start_date':'2016-01-04','end_date':'2016-01-15','outputsize':20,'adjust':'none'})
+          probe('historical_adjusted',{'symbol':'AAPL','interval':'1day','start_date':'2016-01-04','end_date':'2016-01-15','outputsize':20,'adjust':'all'})
+          probe('intraday',{'symbol':'SPY','interval':'15min','outputsize':5})
+          print('ACCOUNT_SUMMARY '+json.dumps({'requests':len(results),'passed':sum(r['pass'] for r in results),'prices_retained':False,'prices_displayed':False,'storage_entitlement_verified':False}),flush=True)
+          if not all(r['pass'] for r in results): raise SystemExit(1)
+          PY
