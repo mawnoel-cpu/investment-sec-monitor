@@ -1,0 +1,54 @@
+name: M2.1b price request compatibility diagnosis
+on:
+  push:
+    branches: [m2-1a-sec-validation]
+    paths: [.github/workflows/m2_price_request_diagnosis.yml]
+permissions:
+  contents: read
+jobs:
+  diagnosis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Compare known working requests to strict filters
+        env:
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+        run: |
+          python - <<'PY'
+          import urllib.request,urllib.parse,urllib.error,json,os,time,sqlite3,hashlib
+          from decimal import Decimal
+          key=os.environ.get('TWELVE_DATA_API_KEY')
+          if not key: raise SystemExit('Missing secret')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):return None
+          opener=urllib.request.build_opener(NoRedirect)
+          db=sqlite3.connect(':memory:')
+          db.execute('create table rows(symbol text,basis text,day text,payload text,sha text,primary key(symbol,basis,day))')
+          tests=[('known_AAPL',dict(symbol='AAPL',interval='1day',start_date='2016-01-04',end_date='2016-01-15',outputsize=20,adjust='none')),('AAPL_mic',dict(symbol='AAPL',mic_code='XNAS',interval='1day',start_date='2016-01-04',end_date='2016-01-15',outputsize=20,adjust='none')),('recent_AAPL',dict(symbol='AAPL',interval='1day',start_date='2026-12-01',end_date='2026-12-11',outputsize=65,adjust='none')),('known_SPY',dict(symbol='SPY',interval='1day',outputsize=65,adjust='none')),('SPY_mic',dict(symbol='SPY',mic_code='ARCX',interval='1day',outputsize=65,adjust='none')),('SPY_adjusted',dict(symbol='SPY',interval='1day',outputsize=65,adjust='all'))]
+          for label,p in tests:
+              time.sleep(9)
+              out={'label':label,'symbol':p['symbol']}
+              req=urllib.request.Request('https://api.twelvedata.com/time_series?'+urllib.parse.urlencode(p),headers={'Authorization':'apikey '+key,'Accept':'application/json'})
+              try:
+                  with opener.open(req,timeout=20) as r:
+                      d=json.loads(r.read(1000000));m=d.get('meta',{});v=d.get('values',[])
+                      out.update(http=r.status,provider_status=d.get('status'),code=d.get('code'),mic=m.get('mic_code'),exchange=m.get('exchange'),timezone=m.get('exchange_timezone'),currency=m.get('currency'),count=len(v),min_date=min((x['datetime'] for x in v),default=None),max_date=max((x['datetime'] for x in v),default=None))
+                      if label=='known_SPY' or label=='SPY_adjusted':
+                          # Never persist today's possibly unfinished bar. Validate and read back in memory only.
+                          valid=[x for x in v if x['datetime']<'2026-12-15']
+                          if m.get('symbol')==p['symbol'] and m.get('currency')=='USD' and m.get('interval')=='1day' and m.get('exchange_timezone')=='America/New_York':
+                              for x in valid:
+                                  o,h,l,c=[Decimal(x[k]) for k in ('open','high','low','close')]
+                                  assert all(y.is_finite() and y>0 for y in (o,h,l,c)) and l<=min(o,c)<=max(o,c)<=h
+                                  payload=json.dumps(x,sort_keys=True,separators=(',',':'));sha=hashlib.sha256(payload.encode()).hexdigest()
+                                  for _ in range(2):db.execute('insert or ignore into rows values(?,?,?,?,?)',(p['symbol'],p['adjust'],x['datetime'],payload,sha))
+              except urllib.error.HTTPError as e:
+                  out['http']=e.code
+                  if e.code in (401,403,429):print('PRICE_DIAG '+json.dumps(out),flush=True);raise SystemExit(1)
+              except Exception as e:out['error']=type(e).__name__
+              print('PRICE_DIAG '+json.dumps(out),flush=True)
+          count=db.execute('select count(*) from rows').fetchone()[0]
+          integrity=all(hashlib.sha256(p.encode()).hexdigest()==h for p,h in db.execute('select payload,sha from rows'))
+          print('PRICE_DIAG_SUMMARY '+json.dumps({'temporary_unique_bars':count,'readback':integrity,'retained':False,'full_app_adapter_tested':False}),flush=True)
+          db.close()
+          PY
