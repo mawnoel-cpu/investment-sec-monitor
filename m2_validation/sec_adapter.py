@@ -33,6 +33,21 @@ class SecClient:
     def get_json(self,url):
         u=urlparse(url)
         if u.scheme!='https' or u.netloc!='data.sec.gov' or not (re.fullmatch(r'/submissions/CIK\d{10}\.json',u.path) or re.fullmatch(r'/api/xbrl/companyfacts/CIK\d{10}\.json',u.path)) or u.query or u.fragment: raise ValueError('SEC endpoint not allowed')
+        data=json.loads(self._get_bytes(url,50_000_000))
+        if not isinstance(data,dict): raise ValueError('SEC response is not an object')
+        return data
+
+    def get_filing(self,cik,accession,document):
+        """Retrieve only a validated primary filing locator; never follow redirects."""
+        url=url_filing(cik,accession,document)
+        if not document.lower().endswith(('.htm','.html','.xhtml')):
+            raise ValueError('HTML primary filing required')
+        return self._get_bytes(url,20_000_000)
+
+    def close(self):
+        self.session.close()
+
+    def _get_bytes(self,url,max_bytes):
         for attempt in range(3):
             time.sleep(max(0,0.7-(time.monotonic()-self.last)))
             self.last=time.monotonic()
@@ -48,11 +63,9 @@ class SecClient:
                     chunks=[]; size=0
                     for chunk in r.iter_content(65536):
                         size+=len(chunk)
-                        if size>50_000_000: raise RuntimeError('SEC response exceeds 50 MB bound')
+                        if size>max_bytes: raise RuntimeError('SEC response exceeds byte bound')
                         chunks.append(chunk)
-                    data=json.loads(b''.join(chunks))
-                    if not isinstance(data,dict): raise ValueError('SEC response is not an object')
-                    return data
+                    return b''.join(chunks)
             except (requests.Timeout,requests.ConnectionError) as exc:
                 if attempt==2: raise RuntimeError('SEC network unavailable: '+type(exc).__name__) from None
                 time.sleep(2**attempt)

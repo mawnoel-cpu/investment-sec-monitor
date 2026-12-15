@@ -14,7 +14,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install 'requests>=2.32.4,<3'
+      - run: python -m pip install 'requests>=2.32.4,<3' 'defusedxml==0.7.1'
+      - name: Test original filing controls with synthetic data
+        working-directory: m2_validation
+        run: python -m unittest discover -s tests -p test_filing_verification.py
       - name: Verify exact source hashes and exercise app database twice
         env:
           SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
@@ -26,7 +29,7 @@ jobs:
           from engine import connect,digest
           from sec_adapter import init_sec,collect,summary
           hashes={name:hashlib.sha256(Path(name).read_bytes()).hexdigest() for name in ('sec_adapter.py','engine.py')}
-          assert hashes=={'sec_adapter.py':'bc2889bcdc8ba587c91ab8a57d7d28efcce638c1d8529f22f4c722b0f795ec59','engine.py':'3fc5f706409b12e09f2b962dcbb4159a76b6383392f368ebad167ff13fe7ef02'}, hashes
+          assert hashes=={'sec_adapter.py':'543fc929938038a96c5e934df024adf6a20ff044e3a9db062e27d768a1fc6e37','engine.py':'3fc5f706409b12e09f2b962dcbb4159a76b6383392f368ebad167ff13fe7ef02'}, hashes
           universe=[{'ticker':'AAPL','cik':'0000320193'},{'ticker':'MSFT','cik':'0000789019'},{'ticker':'NVDA','cik':'0001045810'}]
           dbpath='sec_validation.sqlite'
           assert not Path(dbpath).exists()
@@ -62,6 +65,13 @@ jobs:
           db.close()
           if not passed: raise SystemExit(1)
           PY
+      - name: Reconcile current original filings and verify receipt persistence
+        if: always()
+        env:
+          SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
+          PYTHONPATH: ${{ github.workspace }}/m2_validation
+        working-directory: m2_validation
+        run: python validation/validate_originals.py
       - name: Preserve public-source validation database and receipt
         if: always()
         uses: actions/upload-artifact@v4
@@ -70,5 +80,6 @@ jobs:
           path: |
             m2_validation/sec_validation.sqlite
             m2_validation/app_validation_receipt.json
+            m2_validation/original_filing_validation_receipt.json
           retention-days: 7
           if-no-files-found: warn

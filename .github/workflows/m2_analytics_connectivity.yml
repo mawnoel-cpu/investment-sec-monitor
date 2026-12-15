@@ -10,10 +10,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install 'psycopg[binary]==3.2.13'
+      - run: python -m pip install -r m2_validation/requirements.txt
+      - name: Test source-reader integrity controls
+        working-directory: m2_validation
+        run: python -m unittest discover -s tests -p test_source_research.py
       - env:
           DATABASE_URL: ${{ secrets.M2_ANALYTICS_DATABASE_URL }}
         run: |
@@ -37,3 +41,17 @@ jobs:
               print('ANALYTICS_FAILURE '+type(e).__name__)
               raise SystemExit(1) from None
           PY
+      - name: Validate the app reader and HTTP route
+        env:
+          M2_ANALYTICS_DATABASE_URL: ${{ secrets.M2_ANALYTICS_DATABASE_URL }}
+          PYTHONPATH: ${{ github.workspace }}/m2_validation
+        working-directory: m2_validation
+        run: python validation/validate_source_reader.py
+      - name: Preserve reader validation receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m2-source-reader-validation
+          path: m2_validation/source_reader_validation_receipt.json
+          retention-days: 7
+          if-no-files-found: warn
