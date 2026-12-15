@@ -1,5 +1,5 @@
 """One-shot research ingestion using existing adapters, temporary SQLite and append-only Neon.
-No market data, FRED values, private mail, trades, or scheduled triggers.
+No market data, restricted FRED values, private mail, trades, or scheduled triggers.
 """
 import os,json,sqlite3,sys
 from datetime import datetime,timedelta,timezone
@@ -20,6 +20,7 @@ TABLES={
 'macro_batches':('id run_id source sha256 payload','id'),
 'macro_observations':('mode identity vintage payload batch_id','mode identity vintage')}
 STABLE={'sec_filings':('first_seen','snapshot_id'),'sec_facts':('first_seen','snapshot_id'),'macro_observations':('batch_id',)}
+FRED_ALLOWED=frozenset(('DGS2','DGS10','DFII10','DRTSCILM'))
 SEC=tuple(k for k in TABLES if k.startswith('sec_'))
 MACRO=tuple(k for k in TABLES if k.startswith('macro_'))
 def read_rows(db,names):
@@ -31,8 +32,12 @@ def read_rows(db,names):
             v=dict(zip(cols,r))
             if 'mode' in v and v['mode']!='SOURCE': raise ValueError('SOURCE required')
             if name in ('sec_filings','sec_facts','sec_runs','macro_runs','macro_observations') and json.loads(v['payload']).get('decision_eligible') is not False: raise ValueError('decision gate')
-            if name=='macro_batches' and v['source'] not in ('EIA','CFTC'):raise ValueError('restricted macro source')
-            if name=='macro_observations' and json.loads(v['payload'])['source'] not in ('EIA','CFTC'):raise ValueError('restricted macro observation')
+            if name=='macro_batches':
+                if v['source'] not in ('EIA','CFTC','FRED'):raise ValueError('restricted macro source')
+                if v['source']=='FRED' and any(x.get('series') not in FRED_ALLOWED or x.get('source')!='FRED' for x in json.loads(v['payload'])['records'].values()):raise ValueError('restricted FRED batch')
+            if name=='macro_observations':
+                x=json.loads(v['payload'])
+                if x['source'] not in ('EIA','CFTC','FRED') or (x['source']=='FRED' and x['series'] not in FRED_ALLOWED):raise ValueError('restricted macro observation')
             if name in ('sec_snapshots','macro_batches') and digest(json.loads(v['payload']))!=v['sha256']:raise ValueError('snapshot digest')
         if len(rows[name])>2000:raise ValueError('row budget')
     if sum(len(str(x).encode()) for rs in rows.values() for x in rs)>25_000_000:raise ValueError('25 MB batch budget')
@@ -99,7 +104,10 @@ def run():
     since=(datetime.now(timezone.utc).date()-timedelta(days=90)).isoformat()
     result=[]
     # Separate issuer transactions and failure isolation; no unchecked bulk universe.
-    for sector,ticker,cik in UNIVERSE:
+    scope=os.environ.get('M2_SOURCE_SCOPE','ALL')
+    if scope not in ('ALL','MACRO_ONLY'):raise ValueError('scope')
+    selected=UNIVERSE if scope=='ALL' else ()
+    for sector,ticker,cik in selected:
         try:
             with connect(':memory:') as db:
                 sec.init_sec(db)
@@ -114,17 +122,20 @@ def run():
     try:
         with connect(':memory:') as db:
             macro.init_macro(db)
+            import ft_macro_pipeline as legacy
+            legacy.FRED_SERIES={k:v for k,v in legacy.FRED_SERIES.items() if k in FRED_ALLOWED}
+            macro.SERIES['FRED']={k:v for k,v in macro.SERIES['FRED'].items() if k in FRED_ALLOWED}
+            if set(legacy.FRED_SERIES)!=FRED_ALLOWED or set(macro.SERIES['FRED'])!=FRED_ALLOWED:raise ValueError('FRED allowlist mismatch')
             loaders=macro.legacy_loaders()
-            loaders['FRED']=lambda stamp:([],['FRED storage not authorized'])
             mr=macro.collect(db,loaders,mode='SOURCE')
             counts=persist(read_rows(db,MACRO))
-        macro_report={'status':mr['status'],'counts':counts,'policy_exclusions':['FRED'],'included_complete':all(x['status']=='COMPLETE' for x in mr['results'] if x['source'] in ('EIA','CFTC'))}
+        macro_report={'status':mr['status'],'counts':counts,'policy_exclusions':['BAMLH0A0HYM2','BAMLC0A0CM','NFCI','T10Y2Y'],'included_complete':mr['status']=='COMPLETE'}
     except Exception as e:
         macro_report={'status':'FAILED','error_type':type(e).__name__,'included_complete':False}
     sectors=sorted({x['sector'] for x in result if x['status']=='COMPLETE'})
-    report={'issuers_requested':len(UNIVERSE),'issuers_complete':sum(x['status']=='COMPLETE' for x in result),'sectors_complete':sectors,'macro':macro_report,'decision_eligible':False,'scope':'90-day SEC discovery and selected reported facts; EIA/CFTC provisional age; no FRED persistence'}
+    report={'issuers_requested':len(selected),'issuers_complete':sum(x['status']=='COMPLETE' for x in result),'sectors_complete':sectors,'macro':macro_report,'decision_eligible':False,'scope':'90-day SEC discovery and selected reported facts; FRED four public-domain series plus EIA/CFTC; provisional age'}
     print('EXPANDED_SOURCE_INGESTION '+json.dumps(report,separators=(',',':')),flush=True)
-    if report['issuers_complete']!=len(UNIVERSE) or len(sectors)!=11 or not macro_report['included_complete']:raise RuntimeError('Partial coverage; successful issuer commits preserved')
+    if report['issuers_complete']!=len(selected) or (scope=='ALL' and len(sectors)!=11) or not macro_report['included_complete']:raise RuntimeError('Partial coverage; successful issuer commits preserved')
 if __name__=='__main__':
     try:run()
     except Exception as e:raise SystemExit('Source ingestion not certified: '+type(e).__name__) from None
