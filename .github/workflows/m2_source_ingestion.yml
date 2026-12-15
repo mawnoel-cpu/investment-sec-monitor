@@ -33,6 +33,8 @@ jobs:
       - name: Bounded source ingestion, no trading
         env:
           PYTHONPATH: ${{ github.workspace }}
+          M2_SOURCE_SCOPE: MACRO_ONLY
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
           SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
         run: |
