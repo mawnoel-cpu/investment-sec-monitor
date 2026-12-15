@@ -1,0 +1,38 @@
+name: M2.1c macro integration validation (one shot)
+on:
+  push:
+    branches: [m2-1a-sec-validation]
+    paths: [.github/workflows/m2_macro_validation.yml]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Existing macro collectors to isolated app schema
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/m2_validation
+        run: |
+          python - <<'PY'
+          import sqlite3,json,hashlib
+          from pathlib import Path
+          from macro_adapter import init_macro,collect,legacy_loaders,summary,digest
+          db=sqlite3.connect(':memory:')
+          init_macro(db)
+          r=collect(db,legacy_loaders(),mode='SOURCE')
+          batches=db.execute('select sha256,payload from macro_batches').fetchall()
+          valid=all(digest(json.loads(p))==h for h,p in batches)
+          rows=db.execute('select vintage,payload from macro_observations').fetchall()
+          integrity=db.execute('pragma integrity_check').fetchone()[0]
+          report={'receipt':r,'observations':len(rows),'batch_readback':len(batches),'hashes_match':valid and all(digest(json.loads(p))==h for h,p in rows),'foreign_key_errors':len(db.execute('pragma foreign_key_check').fetchall()),'integrity':integrity,'decision_isolation':all(not json.loads(p)['decision_eligible'] for h,p in rows),'source_sha256':hashlib.sha256(Path('m2_validation/macro_adapter.py').read_bytes()).hexdigest(),'raw_data_retained':False}
+          db.close()
+          print('MACRO_VALIDATION '+json.dumps(report,separators=(',',':')),flush=True)
+          if r['status']!='COMPLETE' or not report['hashes_match'] or report['foreign_key_errors'] or not report['decision_isolation'] or integrity!='ok': raise SystemExit(1)
+          PY
