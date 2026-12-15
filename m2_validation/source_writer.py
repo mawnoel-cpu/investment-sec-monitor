@@ -98,6 +98,7 @@ UNIVERSE=(
 ('XLI','CAT','0000018230'),('XLB','LIN','0001707925'),
 ('XLU','NEE','0000753308'),('XLRE','PLD','0001045609'))
 FALLBACK=(('XLE','CVX','0000093410'),('XLU','SO','0000092122'),('XLRE','AMT','0001053507'))
+UTILITY_FALLBACK=(('XLU','DUK','0001326160'),)
 def run():
     with connect_pg() as pg:
         pg.execute('SET TRANSACTION READ ONLY')
@@ -106,8 +107,8 @@ def run():
     result=[]
     # Separate issuer transactions and failure isolation; no unchecked bulk universe.
     scope=os.environ.get('M2_SOURCE_SCOPE','ALL')
-    if scope not in ('ALL','MACRO_ONLY','SEC_FALLBACK'):raise ValueError('scope')
-    selected=UNIVERSE if scope=='ALL' else FALLBACK if scope=='SEC_FALLBACK' else ()
+    if scope not in ('ALL','MACRO_ONLY','SEC_FALLBACK','SEC_UTILITY'):raise ValueError('scope')
+    selected=UNIVERSE if scope=='ALL' else FALLBACK if scope=='SEC_FALLBACK' else UTILITY_FALLBACK if scope=='SEC_UTILITY' else ()
     for sector,ticker,cik in selected:
         try:
             with connect(':memory:') as db:
@@ -119,7 +120,7 @@ def run():
             item={'sector':sector,'ticker':ticker,'status':'FAILED','error_type':type(e).__name__}
         result.append(item)
         print('ISSUER_INGESTION '+json.dumps(item,separators=(',',':')),flush=True)
-    if scope=='SEC_FALLBACK':
+    if scope in ('SEC_FALLBACK','SEC_UTILITY'):
         report={'issuers_requested':len(selected),'issuers_complete':sum(x['status']=='COMPLETE' for x in result),'sectors_complete':sorted({x['sector'] for x in result if x['status']=='COMPLETE'}),'decision_eligible':False,'scope':'Additional sector representatives; original partial receipts preserved'}
         print('FALLBACK_SOURCE_INGESTION '+json.dumps(report,separators=(',',':')),flush=True)
         if report['issuers_complete']!=len(selected):raise RuntimeError('Partial fallback coverage')
