@@ -1,4 +1,4 @@
-# M2 0.17 source, access and browser validation
+# M2 0.17 source, access and bounded browser validation
 name: M2 analytics connectivity
 on:
   push:
@@ -63,6 +63,7 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
       - name: Exercise the research interface in Chromium
+        timeout-minutes: 2
         working-directory: m2_validation
         run: python validation/validate_browser.py
       - name: Preserve browser validation receipt and screenshots

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -30,18 +31,24 @@ def start(db,token=''):
         sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     env={**os.environ,'M2_DB':str(db),'M2_API_TOKEN':token,'M2_ALLOWED_HOSTS':'127.0.0.1,localhost'}
     env.pop('M2_READ_DATABASE_URL',None);env.pop('M2_ANALYTICS_DATABASE_URL',None)
-    process=subprocess.Popen([sys.executable,'-m','uvicorn','app:app','--host','127.0.0.1','--port',str(port)],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    process=subprocess.Popen([sys.executable,'-m','uvicorn','app:app','--host','127.0.0.1','--no-proxy-headers','--port',str(port)],cwd=ROOT,env=env)
     return process,f'http://127.0.0.1:{port}'
 
 
-async def visit(page,url):
-    for attempt in range(30):
-        try:
-            await page.goto(url,wait_until='networkidle')
-            return
-        except Exception:
-            if attempt==29:raise
-            await asyncio.sleep(.2)
+async def visit(page,url,server):
+    async with httpx.AsyncClient(trust_env=False,timeout=1) as client:
+        for attempt in range(50):
+            if server.poll() is not None:
+                raise RuntimeError('Research server exited during startup')
+            try:
+                response=await client.get(url+'/api/v1/access')
+                if response.status_code not in (200,401):
+                    raise RuntimeError('Research access readiness failed: '+str(response.status_code))
+                break
+            except httpx.TransportError:
+                if attempt==49:raise
+                await asyncio.sleep(.2)
+    await page.goto(url,wait_until='domcontentloaded',timeout=15000)
 
 
 async def run():
@@ -50,11 +57,13 @@ async def run():
         async with async_playwright() as p:
             browser=await p.chromium.launch(headless=True)
             page=await browser.new_page(viewport={'width':1280,'height':900})
+            page.set_default_timeout(15000)
             errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
             server,url=start(database)
             try:
-                await visit(page,url)
+                await visit(page,url,server)
                 await page.get_by_role('heading',name='ACT · ROTATE — simulated decision').wait_for()
+                await page.get_by_text('Hosted research unavailable',exact=True).wait_for()
                 body=await page.locator('body').inner_text()
                 assert 'RESEARCH ONLY' in body and 'SYNTHETIC FIXTURE' in body
                 assert 'Hosted research unavailable' in body
@@ -70,7 +79,7 @@ async def run():
             token=secrets.token_urlsafe(32)
             server,url=start(database,token)
             try:
-                await visit(page,url)
+                await visit(page,url,server)
                 await page.get_by_label('Access token',exact=True).wait_for(state='visible')
                 await page.get_by_label('Access token',exact=True).fill(token)
                 await page.get_by_role('button',name='Open research desk').click()
