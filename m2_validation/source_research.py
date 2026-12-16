@@ -37,6 +37,7 @@ SELECT o.identity,o.vintage,o.payload,b.id,b.sha256,b.payload
 FROM m2_source.macro_observations o JOIN m2_source.macro_batches b ON b.id=o.batch_id
 JOIN m2_source.macro_runs r ON r.id=b.run_id
 WHERE o.mode='SOURCE' AND r.mode='SOURCE' AND b.source='FRED'
+ AND (b.payload::jsonb->>'collected_at')::timestamptz <= %s
 ORDER BY o.identity,o.vintage LIMIT 2001
 """
 PREFLIGHT_SQL = """
@@ -69,7 +70,7 @@ def summarize(db, asof=None, max_age_days=None):
     for ticker in sorted(set(EXPECTED_TICKERS) - seen):
         coverage.append(dict(ticker=ticker, filings=0, facts=0, latest_accession=None,
                              latest_report_period=None, latest_filing_facts=0, status='MISSING_FILINGS'))
-    macro_rows = db.execute(MACRO_SQL).fetchall()
+    macro_rows = db.execute(MACRO_SQL, (cutoff,)).fetchall()
     if len(macro_rows) > MAX_ROWS:
         raise ValueError('Macro read budget exceeded')
     batches, candidates, errors, quarantined = {}, {}, [], set()
@@ -80,6 +81,10 @@ def summarize(db, asof=None, max_age_days=None):
         if series not in FRED_SERIES:
             raise ValueError('Source series outside retained scope')
         try:
+            captured = iso(json.loads(batch_payload)['collected_at'])
+            if captured > cutoff:
+                excluded_after_cutoff += 1
+                continue
             if bid not in batches:
                 batch = json.loads(batch_payload)
                 if digest(batch) != sha:
@@ -88,10 +93,6 @@ def summarize(db, asof=None, max_age_days=None):
             batch, cached_sha = batches[bid]
             if cached_sha != sha or digest(record) != vintage or batch['records'].get(identity) != record:
                 raise ValueError('OBSERVATION_LINEAGE_MISMATCH')
-            captured = iso(batch['collected_at'])
-            if captured > cutoff:
-                excluded_after_cutoff += 1
-                continue
             observed = date.fromisoformat(record['observed_date'])
             if record['source'] != 'FRED' or record['unit'] != 'Percent' or record['measure'] != 'Observation' or record['decision_eligible'] is not False:
                 raise ValueError('INVALID_RECORD_SCOPE')

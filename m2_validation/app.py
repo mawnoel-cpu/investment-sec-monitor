@@ -9,6 +9,17 @@ from sec_adapter import init_sec,summary
 ROOT=Path(__file__).parent
 DB=Path(os.environ.get('M2_DB',str(ROOT/'research.sqlite')))
 app=FastAPI(title='Trading desk — M2 research',version='0.17',docs_url=None,redoc_url=None)
+from security import ResearchBoundary
+app.add_middleware(ResearchBoundary)
+
+@app.get('/api/v1/access')
+def access():return {'access':'GRANTED','mode':'RESEARCH_ONLY','execution_authorized':False}
+
+@app.get('/static/app.js')
+def client_script():return FileResponse(ROOT/'static/app.js',media_type='text/javascript')
+
+@app.get('/static/style.css')
+def client_styles():return FileResponse(ROOT/'static/style.css',media_type='text/css')
 @contextmanager
 def reader(initializer=None):
     dsn=os.environ.get('M2_READ_DATABASE_URL')
@@ -160,9 +171,10 @@ def filing_reviews(mode:str='SOURCE',limit:int=20):
         raise HTTPException(400,'Use SOURCE or FIXTURE, limit 1–100')
     if os.environ.get('M2_READ_DATABASE_URL'):
         raise HTTPException(503,'Original filing reviews are local until schema migration is verified')
-    from filing_verification import init_reviews
     from engine import digest
-    with reader(init_reviews) as db:
+    with reader() as db:
+        if not db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='sec_document_reviews'").fetchone():
+            return {'mode':mode,'decision_eligible':False,'reviews':[]}
         rows=db.execute('SELECT payload,sha256 FROM sec_document_reviews WHERE mode=? ORDER BY retrieved_at DESC,id LIMIT ?',(mode,limit)).fetchall()
         items=[]
         for payload,sha in rows:

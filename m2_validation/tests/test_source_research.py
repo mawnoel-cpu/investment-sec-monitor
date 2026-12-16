@@ -61,6 +61,12 @@ class TestSource(unittest.TestCase):
         self.assertEqual(result['macro'],{})
         self.assertEqual(result['excluded_after_cutoff'],1)
 
+    def test_future_corruption_does_not_change_earlier_summary(self):
+        bad=list(row('DGS2',4,captured='2026-12-16T20:00:00Z'));bad[4]='bad'
+        result=summarize(DB(rows=[row('DGS2',3),tuple(bad)]),ASOF)
+        self.assertEqual(result['macro']['DGS2']['value'],'3')
+        self.assertEqual(result['quarantined_series'],[])
+
     def test_same_date_later_received_revision_is_separate(self):
         a = row('DGS2',3,captured='2026-12-14T10:00:00Z')
         b = row('DGS2',4)

@@ -29,7 +29,7 @@ jobs:
           from engine import connect,digest
           from sec_adapter import init_sec,collect,summary
           hashes={name:hashlib.sha256(Path(name).read_bytes()).hexdigest() for name in ('sec_adapter.py','engine.py')}
-          assert hashes=={'sec_adapter.py':'543fc929938038a96c5e934df024adf6a20ff044e3a9db062e27d768a1fc6e37','engine.py':'3fc5f706409b12e09f2b962dcbb4159a76b6383392f368ebad167ff13fe7ef02'}, hashes
+          assert hashes=={'sec_adapter.py':'543fc929938038a96c5e934df024adf6a20ff044e3a9db062e27d768a1fc6e37','engine.py':'39b3721dd92d4c959650617f53848786c8a4ed85d83e3348c7b019b78a46000c'}, hashes
           universe=[{'ticker':'AAPL','cik':'0000320193'},{'ticker':'MSFT','cik':'0000789019'},{'ticker':'NVDA','cik':'0001045810'}]
           dbpath='sec_validation.sqlite'
           assert not Path(dbpath).exists()

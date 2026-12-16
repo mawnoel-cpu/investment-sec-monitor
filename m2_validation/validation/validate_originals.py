@@ -10,7 +10,7 @@ from filing_verification import init_reviews, verify_filing
 
 # Explicit bounded validation of the unresolved scope, with Apple as a control.
 SCOPE = [('AAPL','0000320193'),('NEE','0000753308'),('SO','0000092122'),
-         ('DUK','0001326160'),('XOM','0000034088')]
+         ('DUK','0001326160'),('XOM','0002115436')]
 
 
 def main():

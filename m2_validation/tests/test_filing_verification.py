@@ -109,6 +109,14 @@ class FilingTests(unittest.TestCase):
         self.assertEqual(result['conflicting'], ['b'])
         self.assertEqual(result['missing'], ['c'])
 
+    def test_report_date_transform_is_bound_to_known_registry(self):
+        raw=document().replace(b'name="dei:DocumentPeriodEndDate"',b'name="dei:DocumentPeriodEndDate" format="ixt:date-monthname-day-year-en"').replace(b'>2026-09-30</ix:nonNumeric>',b'>September 30, 2026</ix:nonNumeric>')
+        self.assertEqual(len(self.parse(raw)['facts']),1)
+        with self.assertRaises(ValueError):
+            self.parse(raw.replace(b'September 30, 2026',b'September 30, 26'))
+        with self.assertRaises(ValueError):
+            self.parse(raw.replace(b'http://www.xbrl.org/inlineXBRL/transformation/2022-02-16',b'https://attacker.invalid/transform'))
+
     def test_transport_does_not_follow_untrusted_locator(self):
         client = SecClient('test@example.invalid')
         self.addCleanup(client.close)

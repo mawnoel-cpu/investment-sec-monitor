@@ -13,7 +13,7 @@ def main():
     assert data['decision_eligible'] is False and data['execution_authorized'] is False
     assert not data['errors'] and not data['missing_macro']
     assert data['data_status']=='PARTIAL'  # Unreviewed source data is never complete investment evidence.
-    with TestClient(app) as client:
+    with TestClient(app,base_url='http://localhost',client=('127.0.0.1',50000)) as client:
         response = client.get('/api/v1/source-research',params={'asof':asof})
         assert response.status_code == 200
         assert response.json() == data

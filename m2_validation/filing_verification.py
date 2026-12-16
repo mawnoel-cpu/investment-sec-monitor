@@ -109,6 +109,40 @@ def numeric(node, namespaces):
     return format(value, 'f')
 
 
+def identity_text(node, namespaces, tag):
+    text = fact_text(node)
+    if node.get('continuedAt'):
+        raise ValueError('Continued identity fact unsupported')
+    fmt = node.get('format')
+    if not fmt:
+        return text
+    uri, name = qname(fmt, namespaces)
+    if tag != 'DocumentPeriodEndDate' or uri not in TRANSFORMS:
+        raise ValueError('Unsupported identity transform: ' + tag + ' ' + name)
+    # Supported, unambiguous four-digit-year subsets of the XII registry.
+    if name in ('date-monthname-day-year-en', 'datemonthdayyearen'):
+        match = re.fullmatch(r'([A-Za-z]+)[\s\u00a0]+(\d{1,2})(?:,|\s)*[\s\u00a0]+(\d{4})', text)
+        if not match:
+            raise ValueError('Unsupported English report date')
+        month, day, year = match.groups()
+        months = {m: i for i, m in enumerate(('january','february','march','april','may','june','july','august','september','october','november','december'), 1)}
+        months.update({m[:3]: i for m, i in list(months.items())})
+        if month.lower() not in months:
+            raise ValueError('Unknown report month')
+        return date(int(year), months[month.lower()], int(day)).isoformat()
+    if name in ('date-month-day-year', 'datemonthdayyear'):
+        match = re.fullmatch(r'(\d{1,2})[/ .-](\d{1,2})[/ .-](\d{4})', text)
+        if match:
+            month, day, year = map(int, match.groups())
+            return date(year, month, day).isoformat()
+    if name in ('date-year-month-day', 'dateyearmonthday'):
+        match = re.fullmatch(r'(\d{4})[/ .-](\d{1,2})[/ .-](\d{1,2})', text)
+        if match:
+            year, month, day = map(int, match.groups())
+            return date(year, month, day).isoformat()
+    raise ValueError('Unsupported identity date transform: ' + name)
+
+
 def measure(node, namespaces):
     uri, name = qname((node.text or '').strip(), namespaces)
     if uri == 'http://www.xbrl.org/2003/iso4217' and re.fullmatch('[A-Z]{3}', name):
@@ -206,9 +240,7 @@ def parse_document(content, filing):
         if period is None:
             continue
         if kind == 'nonNumeric' and tax == 'dei' and tag in ('EntityCentralIndexKey', 'DocumentPeriodEndDate', 'DocumentType'):
-            if node.get('continuedAt') or node.get('format'):
-                raise ValueError('Unsupported identity fact format')
-            identities.setdefault(tag, set()).add(fact_text(node))
+            identities.setdefault(tag, set()).add(identity_text(node, namespaces, tag))
         if kind != 'nonFraction' or tax not in ('us-gaap', 'ifrs-full') or tag not in TAGS:
             continue
         start, end = period
