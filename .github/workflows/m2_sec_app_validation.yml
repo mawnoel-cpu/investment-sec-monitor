@@ -1,3 +1,4 @@
+# M2 0.17 original extraction and reconciliation verified separately
 name: M2.1a actual adapter database validation
 on:
   push:

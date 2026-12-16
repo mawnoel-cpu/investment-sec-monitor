@@ -1,0 +1,97 @@
+"""Exercise the real research UI with synthetic data; no hosted credentials."""
+import asyncio
+import json
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+from demo import make_fixture
+from engine import connect,init,ingest,evaluate
+from playwright.async_api import async_playwright
+
+
+def seed(path):
+    db=connect(path)
+    try:
+        init(db);records,config=make_fixture()
+        assert ingest(db,records,'FIXTURE',expected=len(records))['status']=='COMPLETE'
+        evaluate(db,config)
+    finally:db.close()
+
+
+def start(db,token=''):
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+    env={**os.environ,'M2_DB':str(db),'M2_API_TOKEN':token,'M2_ALLOWED_HOSTS':'127.0.0.1,localhost'}
+    env.pop('M2_READ_DATABASE_URL',None);env.pop('M2_ANALYTICS_DATABASE_URL',None)
+    process=subprocess.Popen([sys.executable,'-m','uvicorn','app:app','--host','127.0.0.1','--port',str(port)],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    return process,f'http://127.0.0.1:{port}'
+
+
+async def visit(page,url):
+    for attempt in range(30):
+        try:
+            await page.goto(url,wait_until='networkidle')
+            return
+        except Exception:
+            if attempt==29:raise
+            await asyncio.sleep(.2)
+
+
+async def run():
+    with tempfile.TemporaryDirectory() as tmp:
+        database=Path(tmp)/'fixture.sqlite';seed(database)
+        async with async_playwright() as p:
+            browser=await p.chromium.launch(headless=True)
+            page=await browser.new_page(viewport={'width':1280,'height':900})
+            errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+            server,url=start(database)
+            try:
+                await visit(page,url)
+                await page.get_by_role('heading',name='ACT · ROTATE — simulated decision').wait_for()
+                body=await page.locator('body').inner_text()
+                assert 'RESEARCH ONLY' in body and 'SYNTHETIC FIXTURE' in body
+                assert 'Hosted research unavailable' in body
+                await page.screenshot(path=str(ROOT/'ui_desktop.png'),full_page=True)
+                await page.set_viewport_size({'width':390,'height':844})
+                await page.screenshot(path=str(ROOT/'ui_mobile.png'),full_page=True)
+                assert not await page.evaluate('document.documentElement.scrollWidth > window.innerWidth')
+                await page.get_by_text('Decision evidence IDs and configuration hash',exact=True).click()
+                await page.locator('a[href^="/api/v1/evidence/"]').first.click()
+                await page.get_by_role('heading',name='Research record',exact=True).wait_for()
+            finally:
+                server.terminate();server.wait(timeout=5)
+            token=secrets.token_urlsafe(32)
+            server,url=start(database,token)
+            try:
+                await visit(page,url)
+                await page.get_by_label('Access token',exact=True).wait_for(state='visible')
+                await page.get_by_label('Access token',exact=True).fill(token)
+                await page.get_by_role('button',name='Open research desk').click()
+                await page.get_by_role('heading',name='ACT · ROTATE — simulated decision').wait_for()
+                assert await page.get_by_label('Access token',exact=True).input_value()==''
+                assert token not in await page.content()
+                assert not await page.evaluate('Object.keys(localStorage).length || Object.keys(sessionStorage).length')
+                await page.get_by_text('Decision evidence IDs and configuration hash',exact=True).click()
+                await page.locator('a[href^="/api/v1/evidence/"]').first.click()
+                await page.get_by_role('heading',name='Research record',exact=True).wait_for()
+            finally:
+                server.terminate();server.wait(timeout=5)
+            assert not errors,errors
+            report=dict(status='PASS',desktop=True,mobile=True,mode_visible=True,source_failure_visible=True,
+                        evidence_links=True,token_flow=True,token_not_persisted_in_browser=True,
+                        page_errors=errors,horizontal_overflow=False,browser_version=browser.version,
+                        data_mode='SYNTHETIC_FIXTURE',public_app_deployed=False)
+            (ROOT/'ui_validation_receipt.json').write_text(json.dumps(report,indent=2))
+            print('BROWSER_RESULT '+json.dumps(report,separators=(',',':')))
+            await browser.close()
+
+
+if __name__=='__main__':
+    asyncio.run(run())
