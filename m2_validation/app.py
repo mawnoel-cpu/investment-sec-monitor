@@ -8,7 +8,7 @@ from demo import run
 from sec_adapter import init_sec,summary
 ROOT=Path(__file__).parent
 DB=Path(os.environ.get('M2_DB',str(ROOT/'research.sqlite')))
-app=FastAPI(title='Trading desk — M2 research',version='0.17',docs_url=None,redoc_url=None)
+app=FastAPI(title='Trading desk — M2 research',version='0.18',docs_url=None,redoc_url=None)
 from security import ResearchBoundary
 app.add_middleware(ResearchBoundary)
 
@@ -182,3 +182,23 @@ def filing_reviews(mode:str='SOURCE',limit:int=20):
             if digest(item)!=sha:raise HTTPException(503,'Original filing review integrity failure')
             items.append(item)
         return {'mode':mode,'decision_eligible':False,'reviews':items}
+
+from paper_account import status as paper_status, check_limits as paper_check, ConflictError, IntegrityError
+
+@app.get('/api/v1/paper-account')
+def paper_account(account_id:str='PAPER-001'):
+    if os.environ.get('M2_READ_DATABASE_URL'):
+        raise HTTPException(503,'Practice account is local until its hosted migration is verified')
+    with reader() as db:
+        try:return paper_status(db,account_id)
+        except IntegrityError:raise HTTPException(503,'Practice account integrity check failed') from None
+
+@app.post('/api/v1/paper-limit-check')
+def paper_limit_check(request:dict):
+    if os.environ.get('M2_READ_DATABASE_URL'):
+        raise HTTPException(503,'Practice account checks require the local validated store')
+    with reader() as db:
+        try:return paper_check(db,request)
+        except ConflictError as exc:raise HTTPException(409,str(exc)) from None
+        except IntegrityError:raise HTTPException(503,'Practice account integrity check failed') from None
+        except (ValueError,KeyError,TypeError,ArithmeticError) as exc:raise HTTPException(400,str(exc)) from None

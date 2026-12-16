@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from datetime import datetime,timedelta,timezone
 from pathlib import Path
 import httpx
 
@@ -14,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from demo import make_fixture
 from engine import connect,init,ingest,evaluate
+from paper_account import install
+from validation.paper_fixture import fixture_config
 from playwright.async_api import async_playwright
 
 
@@ -23,6 +26,7 @@ def seed(path):
         init(db);records,config=make_fixture()
         assert ingest(db,records,'FIXTURE',expected=len(records))['status']=='COMPLETE'
         evaluate(db,config)
+        install(db,fixture_config((datetime.now(timezone.utc)-timedelta(minutes=1)).isoformat()))
     finally:db.close()
 
 
@@ -62,6 +66,11 @@ async def run():
             server,url=start(database)
             try:
                 await visit(page,url,server)
+                await page.get_by_role('heading',name='Practice account — synthetic test',exact=True).wait_for()
+                await page.get_by_text('Starter settings saved. No qualified paper decision yet.',exact=True).wait_for()
+                assert '100,000.00' in await page.locator('#paper-account-status').inner_text()
+                assert not await page.get_by_role('heading',name='ACT · ROTATE — simulated decision').is_visible()
+                await page.get_by_text('SYNTHETIC FIXTURE — example decision',exact=True).click()
                 await page.get_by_role('heading',name='ACT · ROTATE — simulated decision').wait_for()
                 await page.get_by_text('Hosted research unavailable',exact=True).wait_for()
                 body=await page.locator('body').inner_text()
@@ -84,6 +93,8 @@ async def run():
                 await page.get_by_label('Access token',exact=True).wait_for(state='visible')
                 await page.get_by_label('Access token',exact=True).fill(token)
                 await page.get_by_role('button',name='Open research desk').click()
+                await page.get_by_role('heading',name='Practice account — synthetic test',exact=True).wait_for()
+                await page.get_by_text('SYNTHETIC FIXTURE — example decision',exact=True).click()
                 await page.get_by_role('heading',name='ACT · ROTATE — simulated decision').wait_for()
                 assert await page.get_by_label('Access token',exact=True).input_value()==''
                 assert token not in await page.content()
@@ -96,6 +107,7 @@ async def run():
                 server.terminate();server.wait(timeout=5)
             assert not errors,errors
             report=dict(status='PASS',desktop=True,mobile=True,mode_visible=True,source_failure_visible=True,
+                        practice_account=True,synthetic_example_collapsed_by_default=True,
                         evidence_links=True,token_flow=True,token_not_persisted_in_browser=True,
                         page_errors=errors,horizontal_overflow=False,browser_version=browser.version,
                         data_mode='SYNTHETIC_FIXTURE',public_app_deployed=False)

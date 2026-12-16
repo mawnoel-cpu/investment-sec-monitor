@@ -1,4 +1,4 @@
-# M2 0.17 source, access and mobile evidence-layout validation
+# M2 0.18 approved practice settings and allocation checks
 name: M2 analytics connectivity
 on:
   push:
@@ -25,6 +25,8 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_source_research.py
           python -m unittest discover -s tests -p test_security.py
+          python -m unittest discover -s tests -p test_paper_account.py
+          python -m unittest discover -s tests -p test_decision_gate.py
       - env:
           DATABASE_URL: ${{ secrets.M2_ANALYTICS_DATABASE_URL }}
         run: |
