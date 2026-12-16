@@ -74,6 +74,7 @@ async def run():
                 await page.get_by_text('Decision evidence IDs and configuration hash',exact=True).click()
                 await page.locator('a[href^="/api/v1/evidence/"]').first.click()
                 await page.get_by_role('heading',name='Research record',exact=True).wait_for()
+                assert not await page.evaluate('document.documentElement.scrollWidth > window.innerWidth')
             finally:
                 server.terminate();server.wait(timeout=5)
             token=secrets.token_urlsafe(32)
@@ -90,6 +91,7 @@ async def run():
                 await page.get_by_text('Decision evidence IDs and configuration hash',exact=True).click()
                 await page.locator('a[href^="/api/v1/evidence/"]').first.click()
                 await page.get_by_role('heading',name='Research record',exact=True).wait_for()
+                assert not await page.evaluate('document.documentElement.scrollWidth > window.innerWidth')
             finally:
                 server.terminate();server.wait(timeout=5)
             assert not errors,errors

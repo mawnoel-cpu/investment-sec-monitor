@@ -1,4 +1,4 @@
-# M2 0.17 source, access and bounded browser validation
+# M2 0.17 source, access and mobile evidence-layout validation
 name: M2 analytics connectivity
 on:
   push:
