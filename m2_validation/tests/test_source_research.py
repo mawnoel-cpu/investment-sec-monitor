@@ -45,6 +45,10 @@ class TestSource(unittest.TestCase):
         self.assertEqual(duk['facts'], 100)
         self.assertEqual(duk['latest_filing_facts'], 0)
 
+    def test_ambiguous_ticker_is_not_silently_merged(self):
+        with self.assertRaises(ValueError):
+            summarize(DB([('XOM',1,1,'a','2026-09-30',1),('XOM',1,1,'b','2026-09-30',1)]),ASOF)
+
     def test_aligned_curve_uses_exact_decimals(self):
         result = summarize(DB(rows=[row('DGS2','4.74'),row('DGS10','4.88')]), ASOF)
         self.assertEqual(result['curve_spread_pp'],'0.14')

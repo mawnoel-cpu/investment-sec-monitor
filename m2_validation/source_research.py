@@ -62,6 +62,8 @@ def summarize(db, asof=None, max_age_days=None):
         raise ValueError('Issuer read budget exceeded')
     coverage, seen = [], set()
     for ticker, filings, facts, accession, period, latest_facts in rows:
+        if ticker in seen:
+            raise ValueError('Ambiguous issuer mapping')
         seen.add(ticker)
         coverage.append(dict(ticker=ticker, filings=int(filings), facts=int(facts),
                              latest_accession=accession, latest_report_period=period,
