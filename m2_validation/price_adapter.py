@@ -89,8 +89,29 @@ def parse(data,item,adjust,expected,stamp):
         rows[d]={'instrument':ident,'symbol':item['symbol'],'mic':item['mic'],'currency':item['currency'],'session':d,'observed_at':expected[d],'first_public_at':None,'collected_at':stamp,'provider':'TWELVE_DATA','requested_adjust':adjust,'basis':BASES[adjust],'open':str(o),'high':str(h),'low':str(l),'close':str(c),'volume':str(vol) if vol is not None else None,'decision_eligible':False}
     return rows,sorted(set(expected)-set(rows))
 
-def collect(db,universe,start,end,*,mode='SOURCE',client=None,clock=now,authorized=False):
+def require_memory_only(db):
+    """Restrict the non-display test path to a private in-memory database.
+
+    A blank SQLite filename alone is insufficient: an unnamed temporary
+    on-disk database also has one. Check its journal mode as well, reject
+    attached databases, and prevent temporary tables from spilling to disk.
+    This does not grant rights to export, display or retain provider values.
+    """
+    databases=db.execute('PRAGMA database_list').fetchall()
+    if any(r[1] not in ('main','temp') or r[2] for r in databases):
+        raise ValueError('Transient collection requires a private in-memory database')
+    if db.execute('PRAGMA main.journal_mode').fetchone()[0]!='memory':
+        raise ValueError('Transient collection requires an in-memory journal')
+    db.execute('PRAGMA temp_store=MEMORY')
+    if db.execute('PRAGMA temp_store').fetchone()[0]!=2:
+        raise ValueError('Transient collection requires memory-only temporary storage')
+
+def collect(db,universe,start,end,*,mode='SOURCE',client=None,clock=now,authorized=False,transient=False):
     if mode not in ('SOURCE','FIXTURE'):raise ValueError('Unknown mode')
+    if type(transient) is not bool:raise ValueError('Invalid transient flag')
+    if transient:
+        if mode!='SOURCE':raise ValueError('Transient source validation only')
+        require_memory_only(db)
     limit=12 if mode=='FIXTURE' else 5
     if not 1<=len(universe)<=limit:raise ValueError('Universe exceeds mode-specific collection budget')
     ids=[identity(i) for i in universe]
@@ -100,7 +121,7 @@ def collect(db,universe,start,end,*,mode='SOURCE',client=None,clock=now,authoriz
     if mode=='SOURCE':
         if client is not None:raise ValueError('Cannot inject fixture transport into SOURCE')
         try:
-            if not authorized:raise ValueError('Data entitlement/storage authorization must be explicitly confirmed')
+            if not authorized and not transient:raise ValueError('Data entitlement/storage authorization must be explicitly confirmed')
             client=TwelveData(os.environ.get('TWELVE_DATA_API_KEY',''))
         except ValueError as exc:errors.append(str(exc))
     elif client is None:raise ValueError('Fixture client required')
@@ -136,6 +157,9 @@ def collect(db,universe,start,end,*,mode='SOURCE',client=None,clock=now,authoriz
                 results.append(result)
     complete=len(results)==2*len(universe) and all(r['status']=='COMPLETE' for r in results)
     receipt={'id':rid,'mode':mode,'status':'COMPLETE' if complete else 'PARTIAL' if snapshots else 'FAILED','range_contract':'END_EXCLUSIVE_V1','scope':'US/USD completed-session research only; provider adjustment not independently reconciled','started_at':stamp,'completed_at':clock(),'results':results,'errors':errors,'snapshots':snapshots,'decision_eligible':False,'checkpoint_advanced':False}
+    if transient:
+        receipt.update(storage_scope='TRANSIENT_MEMORY_ONLY',display_authorized=False,
+                       permanent_storage_authorized=False)
     with db:
         db.execute('UPDATE price_runs SET status=?,payload=? WHERE id=?',(receipt['status'],canonical(receipt),rid))
         if json.loads(db.execute('SELECT payload FROM price_runs WHERE id=?',(rid,)).fetchone()[0])!=receipt:raise RuntimeError('Receipt readback mismatch')
