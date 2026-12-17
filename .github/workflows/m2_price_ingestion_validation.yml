@@ -1,4 +1,5 @@
 name: M2 actual source adapters and paper limits validation
+# The packaged price regression fixture is committed alongside these checks.
 on:
   push:
     branches: [m2-1a-sec-validation]
