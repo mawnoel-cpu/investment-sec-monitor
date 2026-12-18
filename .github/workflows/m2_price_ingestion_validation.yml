@@ -39,6 +39,12 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/m2_validation
         working-directory: m2_validation
         run: python validation/build_private_publication.py
+      - name: Audit current source and decision age (non-authorizing)
+        env:
+          M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
+          PYTHONPATH: ${{ github.workspace }}/m2_validation
+        working-directory: m2_validation
+        run: python validation/audit_freshness.py
       - name: Preserve interface checks without screenshots
         if: always()
         uses: actions/upload-artifact@v4
