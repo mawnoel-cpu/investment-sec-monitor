@@ -60,7 +60,8 @@ def build(packet,repair,inputs,config,dependencies):
         research['historical_ft_context']=dict(status='ARCHIVED_UNREVIEWED',
             accepted=archive['accepted'],quarantined=archive['quarantined'],
             chunks=len(archive['chunks']),decision_eligible=False,
-            note='FT game research is historical context only; original sources must be reverified.')
+            note='FT game research is historical context only; original sources must be reverified.',
+            source_manifest_id=digest(archive))
     publication=dict(schema_version='0.23',dependencies=dependencies,endpoints={
         '/api/v1/source-decision':review,'/api/v1/paper-source-review':review,'/api/v1/paper-account':account,
         '/api/v1/source-research':research,'/api/v1/storage':dict(status='PRIVATE_NEON_PERSISTED',refresh_mode='Explicit source collection and analyst review',
