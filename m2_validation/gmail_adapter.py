@@ -105,21 +105,26 @@ def workbook_context_row(row, *, sheet_row):
             if not 30000<=value<=90000:raise ValueError('invalid Sheets serial date')
             return (datetime(1899,12,30,tzinfo=timezone.utc)+timedelta(days=value)).date().isoformat()
         return datetime.strptime(str(v),'%d/%m/%Y').date().isoformat()
-    observed=as_date(row[2])
+    observed=as_date(row[2]) if str(row[2]).strip() else None
     source=str(row[4]).strip()
-    if not source.startswith('https://'):
-        raise ValueError('not an original HTTPS evidence link')
+    source_kind=('PUBLIC_HTTPS' if source.startswith('https://') else
+                 'GMAIL_REFERENCE' if re.fullmatch(r'GMAIL:[0-9a-f]{12,32}',source,re.I) else
+                 'LEGACY_REFERENCE')
+    # Gmail and legacy references are historical pointers, never verified URLs.
+    source_url=source if source_kind=='PUBLIC_HTTPS' else None
     message=str(row[14]).strip()
     if message and not ID.fullmatch(message):
         raise ValueError('invalid Gmail message reference')
     return dict(evidence_id=eid,ledger_row=sheet_row,topic=str(row[1]),observed_date=observed,
-                source_url=source,publisher=str(row[12]),source_type=str(row[13]),
+                source_url=source_url,source_reference=source,source_kind=source_kind,publisher=str(row[12]),source_type=str(row[13]),
                 title=str(row[18]),research_summary=str(row[3]),counterpoint=str(row[19]),
                 message_id=message or None,legacy_quality=str(row[9]),
                 legacy_base=str(row[5]),legacy_direction=str(row[6]),
                 legacy_score=str(row[11]),decision_eligible=False,decision_weight='0',
                 public_available_at=None,execution_authorized=False,
-                limitations=['Historical workbook context only; Gmail queue and primary source not independently reverified'])
+                limitations=['Historical workbook context only; Gmail queue and primary source not independently reverified'] +
+                ([] if source_kind=='PUBLIC_HTTPS' else ['No independently verified public source URL']) +
+                ([] if observed else ['Observed date absent in legacy workbook'])
 
 def archive_workbook_rows(rows, *, first_row):
     """Validate a bounded FT Evidence slice; quarantine unsupported rows.
