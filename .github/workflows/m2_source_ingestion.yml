@@ -63,3 +63,9 @@ jobs:
         run: |
           test -n "$SEC_CONTACT_EMAIL" && test -n "$TWELVE_DATA_API_KEY" && test -n "$M2_COLLECTOR_DATABASE_URL" || { echo 'BLOCKED: missing source credentials'; exit 1; }
           python validation/complete_sources.py
+      - name: Prepare private qualification queue for new evidence
+        working-directory: m2_validation
+        env:
+          PYTHONPATH: ${{ github.workspace }}/m2_validation
+          M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
+        run: python validation/prepare_qualification.py
