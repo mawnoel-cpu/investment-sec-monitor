@@ -20,7 +20,7 @@ def run():
     last=sheet.row_count
     if not 8<=last<=10000:
         raise ValueError('unexpected workbook range')
-    total=0;quarantined=0;chunks=[]
+    total=0;quarantined=0;skipped_empty=0;chunks=[]
     for first in range(8,last+1,100):
         end=min(first+99,last)
         raw=sheet.get(f'A{first}:T{end}')
@@ -36,10 +36,10 @@ def run():
         if get('research',name)!=archive:
             raise RuntimeError('FT evidence archive readback mismatch')
         chunks.append(dict(name=name,id=artifact,accepted=archive['accepted_count'],
-                           quarantined=archive['quarantined_count']))
-        total+=archive['accepted_count'];quarantined+=archive['quarantined_count']
+                           quarantined=archive['quarantined_count'],skipped_empty=archive['skipped_empty']))
+        total+=archive['accepted_count'];quarantined+=archive['quarantined_count'];skipped_empty+=archive['skipped_empty']
     receipt=dict(mode='FT_HISTORICAL_ARCHIVE',source_book=BOOK,
-                 chunks=chunks,accepted=total,quarantined=quarantined,
+                 chunks=chunks,accepted=total,quarantined=quarantined,skipped_empty=skipped_empty,skipped_empty=skipped_empty,
                  decision_eligible=False,execution_authorized=False,
                  note='Historical context only; not connected to qualified M2 decision inputs')
     saved=put('research','ft-historical-archive-manifest',receipt)
