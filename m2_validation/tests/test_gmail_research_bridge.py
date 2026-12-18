@@ -2,7 +2,7 @@
 import json
 import unittest
 from engine import connect,canonical,digest
-from gmail_adapter import init_gmail,research_context,workbook_context_row
+from gmail_adapter import init_gmail,research_context,workbook_context_row,archive_workbook_rows
 
 class HistoricalResearchBridgeTests(unittest.TestCase):
     def setUp(self):
@@ -47,6 +47,18 @@ class HistoricalResearchBridgeTests(unittest.TestCase):
         self.assertEqual(result['decision_weight'],'0')
         self.assertFalse(result['decision_eligible'])
         self.assertRaises(ValueError,workbook_context_row,['PILOT.NVDA']+row[1:5]+row[5:],sheet_row=7)
+
+    def test_archive_quarantines_unsupported_rows(self):
+        row=['GMAIL.INTAKE.1a165f8d0c11fa0f','Utilities / AI','46317',
+             'Partial paid newsletter','https://mail.google.com/mail/u/0/#all/1a165f8d0c11fa0f',
+             '0.45','0','21','57','Unverified','0','0','P Equity Research',
+             'Substack','1a165f8d0c11fa0f','46318.09375','Headline only',
+             'GMAIL:1a165f8d0c11fa0f','Expert Call Takeaways','Original unavailable']
+        result=archive_workbook_rows([row,['PILOT.NVDA']+row[1:4]+['Legacy snapshot']+row[5:]],first_row=330)
+        self.assertEqual(result['accepted_count'],1)
+        self.assertEqual(result['quarantined_count'],1)
+        self.assertFalse(result['decision_eligible'])
+        self.assertEqual(result['quarantined'][0]['sheet_row'],331)
 
     def test_invalid_bounds_rejected(self):
         for n in (0,101,True):
