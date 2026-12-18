@@ -3,7 +3,9 @@ name: M2 approved rules and source readiness validation
 on:
   push:
     branches: [m2-1a-sec-validation]
-    paths: [.github/workflows/m2_price_ingestion_validation.yml]
+    paths:
+      - '.github/workflows/m2_price_ingestion_validation.yml'
+      - 'm2_validation/**'
 permissions:
   contents: read
 jobs:
