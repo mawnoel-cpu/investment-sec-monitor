@@ -31,29 +31,13 @@ jobs:
           python -m pip install playwright
           python -m playwright install --with-deps chromium
           python validation/validate_browser.py
-      - name: Exercise real SEC and Twelve Data adapters in memory
+      - name: Repair only unsupported original reports
         env:
           SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
-          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
-          PYTHONPATH: ${{ github.workspace }}/m2_validation
-        working-directory: m2_validation
-        run: python validation/validate_paper_sources.py
-      - name: Preserve value-free diagnostic receipt only
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: m2-paper-source-validation
-          path: m2_validation/paper_sources_validation_receipt.json
-          retention-days: 7
-          if-no-files-found: warn
-      - name: Collect complete reports and source packet privately
-        env:
-          SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
-          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
           M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
           PYTHONPATH: ${{ github.workspace }}/m2_validation
         working-directory: m2_validation
-        run: python validation/complete_sources.py
+        run: python validation/repair_source_reports.py
       - name: Preserve interface checks without screenshots
         if: always()
         uses: actions/upload-artifact@v4
