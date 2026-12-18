@@ -14,7 +14,7 @@ from price_adapter import collect as collect_prices, init_prices
 from practice_store import put
 
 ISSUERS=[{'ticker':'AAPL','cik':'0000320193'}, {'ticker':'MSFT','cik':'0000789019'},
-         {'ticker':'XOM','cik':'0002115436'}, {'ticker':'CVX','cik':'0000093410'}]
+         {'ticker':'XOM','cik':'0000034088'}, {'ticker':'CVX','cik':'0000093410'}]
 UNIVERSE=[dict(symbol='AAPL',mic='XNGS',currency='USD'),dict(symbol='MSFT',mic='XNGS',currency='USD'),
           dict(symbol='XOM',mic='XNYS',currency='USD'),dict(symbol='CVX',mic='XNYS',currency='USD'),
           dict(symbol='SPY',mic='ARCX',currency='USD')]
