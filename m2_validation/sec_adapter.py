@@ -13,7 +13,7 @@ from engine import canonical, digest, iso, connect, init
 
 FORMS = {'10-K','10-Q','8-K','20-F','40-F','6-K','3','4','5','SC 13D','SC 13G','SCHEDULE 13D','SCHEDULE 13G'}
 FORMS |= {f+'/A' for f in FORMS}
-TAGS = {'RevenueFromContractWithCustomerExcludingAssessedTax','Revenues','SalesRevenueNet','NetIncomeLoss','ProfitLoss','OperatingIncomeLoss','NetCashProvidedByUsedInOperatingActivities','PaymentsToAcquirePropertyPlantAndEquipment','CashAndCashEquivalentsAtCarryingValue','CashAndCashEquivalents','LongTermDebtCurrent','LongTermDebtNoncurrent','LongTermDebt','ShortTermBorrowings','InterestExpense','InterestExpenseNonOperating','Assets','Liabilities','StockholdersEquity','EarningsPerShareDiluted','WeightedAverageNumberOfDilutedSharesOutstanding','Revenue','CashFlowsFromUsedInOperatingActivities','PurchaseOfPropertyPlantAndEquipment','Borrowings'}
+TAGS = {'RevenueFromContractWithCustomerExcludingAssessedTax','Revenues','SalesRevenueNet','NetIncomeLoss','ProfitLoss','OperatingIncomeLoss','NetCashProvidedByUsedInOperatingActivities','PaymentsToAcquirePropertyPlantAndEquipment','PaymentsToAcquireProductiveAssets','CashAndCashEquivalentsAtCarryingValue','CashAndCashEquivalents','LongTermDebtCurrent','LongTermDebtNoncurrent','LongTermDebt','ShortTermBorrowings','InterestExpense','InterestExpenseNonOperating','Assets','Liabilities','StockholdersEquity','EarningsPerShareDiluted','WeightedAverageNumberOfDilutedSharesOutstanding','Revenue','CashFlowsFromUsedInOperatingActivities','PurchaseOfPropertyPlantAndEquipment','Borrowings'}
 ACC = re.compile(r'^\d{10}-\d{2}-\d{6}$')
 CIK = re.compile(r'^\d{10}$')
 SYMBOL = re.compile(r'^[A-Z0-9][A-Z0-9.-]{0,14}$')
