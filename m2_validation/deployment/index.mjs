@@ -58,3 +58,27 @@ export default {async fetch(req){
   return response(item);
  }catch{return response({error:'Verified research is temporarily unavailable'},503);}
 }};
+
+
+// Render runs a conventional Node HTTP server behind its HTTPS proxy.
+// Keep the exported fetch handler for isolated tests and other adapters.
+if (process.argv[1] && import.meta.url === new URL('file://' + process.argv[1]).href) {
+ const {createServer}=await import('node:http');
+ const port=Number(process.env.PORT || 10000);
+ if(!Number.isInteger(port) || port<1 || port>65535) throw Error('Invalid PORT');
+ const server=createServer(async(req,res)=>{
+  try{
+   // Render terminates TLS upstream; do not trust a client-supplied protocol.
+   const request=new Request('https://m2.internal'+(req.url||'/'),{
+    method:req.method,headers:req.headers
+   });
+   const result=await (await import('./index.mjs')).default.fetch(request);
+   res.writeHead(result.status,Object.fromEntries(result.headers));
+   res.end(Buffer.from(await result.arrayBuffer()));
+  }catch{
+   res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'});
+   res.end('{"error":"Service temporarily unavailable"}');
+  }
+ });
+ server.listen(port,'0.0.0.0',()=>console.log('M2 private reader listening'));
+}
