@@ -57,8 +57,8 @@ class TwelveData:
         if not key or key.lower()=='demo' or not re.fullmatch(r'[A-Za-z0-9_-]{8,128}',key): raise ValueError('TWELVE_DATA_API_KEY missing or invalid; personal authorized credential required')
         self.http=requests.Session(); self.http.headers.update({'Authorization':'apikey '+key,'Accept':'application/json'});self.last=0.
     def fetch(self,params):
-        # Initial conservative budget: one call per 9 seconds. Stop on quota/auth failure.
-        time.sleep(max(0,9-(time.monotonic()-self.last)));self.last=time.monotonic()
+        # Initial conservative budget: one call per 15 seconds. Stop on quota/auth failure.
+        time.sleep(max(0,15-(time.monotonic()-self.last)));self.last=time.monotonic()
         try:
             with self.http.get(URL,params=params,timeout=(5,25),allow_redirects=False,stream=True) as r:
                 if r.status_code!=200: raise RuntimeError(f'Provider HTTP {r.status_code}')
