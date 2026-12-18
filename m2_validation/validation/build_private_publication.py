@@ -1,5 +1,5 @@
 """Reproduce the reviewed source decision and publish through existing Neon."""
-import base64,json,hashlib
+import base64,json,hashlib,os
 from engine import connect,canonical,digest
 from filing_verification import init_reviews,parse_document,reconcile,VERSION
 from price_adapter import init_prices
@@ -50,7 +50,8 @@ def build(packet,repair,inputs,config,dependencies):
                   excluded_candidates=inputs['memo']['excluded_candidates'])
     # Historical FT research is exposed as provenance-only context, not as
     # a scored or qualified company assessment. Never alter decision inputs.
-    archive=get('research','ft-historical-archive-manifest')
+    archive=(get('research','ft-historical-archive-manifest')
+             if os.environ.get('M2_COLLECTOR_DATABASE_URL') else None)
     if archive is not None:
         if (archive.get('mode')!='FT_HISTORICAL_ARCHIVE' or
             archive.get('decision_eligible') is not False or
