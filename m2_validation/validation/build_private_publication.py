@@ -34,11 +34,13 @@ def restore(packet,repair):
     return db
 
 def build(packet,repair,inputs,config,dependencies):
-    # A newly collected price run invalidates prior independent references and analyst review.
-    # Never silently replay a qualified memo against a different collection.
-    referenced={str(x.get('run_id','')) for x in inputs['references'] if isinstance(x,dict)}
-    if referenced and packet['price_run']['id'] not in referenced:
-        raise ValueError('FRESH_REVIEW_REQUIRED: independent price references belong to an earlier source run; qualify new evidence before publication')
+    # A new collection supersedes an earlier qualified analyst assessment.
+    # Do not replay stale analysis against refreshed evidence or renew its deadline.
+    from datetime import datetime
+    packet_at=datetime.fromisoformat(packet['asof'].replace('Z','+00:00'))
+    reviewed_at=datetime.fromisoformat(inputs['request']['asof'].replace('Z','+00:00'))
+    if reviewed_at < packet_at:
+        raise ValueError('FRESH_REVIEW_REQUIRED: source packet is newer than qualified analyst inputs; new review and independent references required')
     db=restore(packet,repair);asof=inputs['request']['asof']
     install(db,config['account'],recorded_at=asof);install_rules(db,config['rules'],recorded_at=asof)
     account=status(db,asof=asof)
