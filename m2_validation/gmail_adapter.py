@@ -86,6 +86,41 @@ def import_batch(db,bundle,mode='ARCHIVE',clock=now):
         if json.loads(db.execute('SELECT payload FROM gmail_import_runs WHERE id=?',(rid,)).fetchone()[0])!=receipt:raise RuntimeError('receipt readback')
     return receipt
 
+def workbook_context_row(row, *, sheet_row):
+    """Project a real FT Evidence row without promoting legacy signals.
+
+    Supports FT-prefixed identifiers and Sheets serial dates; keeps raw
+    provenance and does not imply Gmail verification or source authenticity.
+    """
+    from datetime import timedelta
+    if type(sheet_row) is not int or sheet_row < 8 or len(row)<20:
+        raise ValueError('invalid evidence row')
+    row=list(row)
+    eid=str(row[0]).strip()
+    if not eid or not str(row[3]).strip() or not str(row[1]).strip():
+        raise ValueError('incomplete evidence row')
+    def as_date(v):
+        if isinstance(v,(int,float)) or isinstance(v,str) and v.replace('.','',1).isdigit():
+            value=float(v)
+            if not 30000<=value<=90000:raise ValueError('invalid Sheets serial date')
+            return (datetime(1899,12,30,tzinfo=timezone.utc)+timedelta(days=value)).date().isoformat()
+        return datetime.strptime(str(v),'%d/%m/%Y').date().isoformat()
+    observed=as_date(row[2])
+    source=str(row[4]).strip()
+    if not source.startswith('https://'):
+        raise ValueError('not an original HTTPS evidence link')
+    message=str(row[14]).strip()
+    if message and not ID.fullmatch(message):
+        raise ValueError('invalid Gmail message reference')
+    return dict(evidence_id=eid,ledger_row=sheet_row,topic=str(row[1]),observed_date=observed,
+                source_url=source,publisher=str(row[12]),source_type=str(row[13]),
+                title=str(row[18]),research_summary=str(row[3]),counterpoint=str(row[19]),
+                message_id=message or None,legacy_quality=str(row[9]),
+                legacy_base=str(row[5]),legacy_direction=str(row[6]),
+                legacy_score=str(row[11]),decision_eligible=False,decision_weight='0',
+                public_available_at=None,execution_authorized=False,
+                limitations=['Historical workbook context only; Gmail queue and primary source not independently reverified'])
+
 def research_context(db, *, ticker=None, limit=100):
     """Verified historical evidence handoff for M2 research, never a trading signal.
 
