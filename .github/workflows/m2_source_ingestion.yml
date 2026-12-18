@@ -75,3 +75,23 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/m2_validation
           M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
         run: python validation/assess_qualification.py
+      - name: Verify source and qualification artifacts agree
+        working-directory: m2_validation
+        env:
+          PYTHONPATH: ${{ github.workspace }}/m2_validation
+          M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          from practice_store import get
+          from engine import digest
+          p=get('source_packet','m2-current')
+          q=get('research','m2-qualification-queue')
+          a=get('research','m2-automated-assessment')
+          assert p and q and a, 'Missing private artifacts'
+          assert p['sec_run']['status']==p['price_run']['status']=='COMPLETE', 'Source incomplete'
+          assert not p['review_errors'], 'Original document errors'
+          assert q['source_packet_id']==a['source_packet_id']==digest(p), 'Superseded assessment'
+          assert q['status']=='REVIEW_REQUIRED', 'Source repair required'
+          assert a['investment_decision_eligible'] is False and a['execution_authorized'] is False
+          print('M2_SOURCE_AND_QUALIFICATION_READBACK PASS')
+          PY
