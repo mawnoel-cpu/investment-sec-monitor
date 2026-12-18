@@ -75,6 +75,12 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/m2_validation
           M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
         run: python validation/assess_qualification.py
+      - name: Calculate source-backed company financial analysis
+        working-directory: m2_validation
+        env:
+          PYTHONPATH: ${{ github.workspace }}/m2_validation
+          M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
+        run: python validation/build_financial_analysis.py
       - name: Verify source and qualification artifacts agree
         working-directory: m2_validation
         env:
