@@ -55,10 +55,12 @@ class HistoricalResearchBridgeTests(unittest.TestCase):
              'Substack','1a165f8d0c11fa0f','46318.09375','Headline only',
              'GMAIL:1a165f8d0c11fa0f','Expert Call Takeaways','Original unavailable']
         result=archive_workbook_rows([row,['PILOT.NVDA']+row[1:4]+['Legacy snapshot']+row[5:]],first_row=330)
-        self.assertEqual(result['accepted_count'],1)
-        self.assertEqual(result['quarantined_count'],1)
+        self.assertEqual(result['accepted_count'],2)
+        self.assertEqual(result['quarantined_count'],0)
         self.assertFalse(result['decision_eligible'])
-        self.assertEqual(result['quarantined'][0]['sheet_row'],331)
+        self.assertEqual(result['accepted'][1]['source_kind'],'LEGACY_REFERENCE')
+        self.assertIsNone(result['accepted'][1]['source_url'])
+        self.assertFalse(result['accepted'][1]['decision_eligible'])
 
     def test_invalid_bounds_rejected(self):
         for n in (0,101,True):
