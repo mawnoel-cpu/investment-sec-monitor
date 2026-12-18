@@ -101,6 +101,10 @@ jobs:
           assert not p['review_errors'], 'Original document errors'
           assert q['source_packet_id']==a['source_packet_id']==digest(p), 'Superseded assessment'
           assert q['status']=='REVIEW_REQUIRED', 'Source repair required'
+          financial=get('research','m2-financial-analysis')
+          assert financial and financial['source_packet_id']==digest(p), 'Financial analysis source mismatch'
+          assert set(financial['companies'])=={'XNGS:AAPL','XNGS:MSFT','XNYS:XOM','XNYS:CVX'}, 'Financial analysis universe mismatch'
+          assert financial['status']=='COMPLETE' and all(v['status']=='ASSESSED' for v in financial['companies'].values()), 'STEP_2_INCOMPLETE: company financial analysis blocked'
           assert a['investment_decision_eligible'] is False and a['execution_authorized'] is False
           print('M2_SOURCE_AND_QUALIFICATION_READBACK PASS')
           PY
