@@ -13,6 +13,12 @@ def prepare(packet, inputs):
     prior=iso(inputs['request']['asof'])
     companies=inputs['memo']['companies']
     documents={d['accession']:d for d in packet['documents']}
+    source_failures=[]
+    for key in ('sec_run','price_run'):
+        if packet.get(key,{}).get('status')!='COMPLETE':
+            source_failures.append(key+':INCOMPLETE')
+    if packet.get('review_errors'):
+        source_failures.append('ORIGINAL_DOCUMENT_REVIEW_ERRORS')
     changed={}
     for instrument, company in sorted(companies.items()):
         old=company['reviewed_documents']
@@ -41,10 +47,11 @@ def prepare(packet, inputs):
             'prior_review_asof':inputs['request']['asof'],
             'prior_review_superseded':prior<cutoff,
             'issuer_document_deltas':changed,
+            'source_failures':source_failures,
             'independent_reference_gaps':reference_gaps,
             'required_steps':['REVIEW_NEW_AND_CHANGED_FILINGS','RECAPTURE_AND_COMPARE_INDEPENDENT_PRICES',
                               'REASSESS_COMPANIES_AND_ALTERNATIVES','REISSUE_ANALYST_DECISION'],
-            'status':'REVIEW_REQUIRED','decision_eligible':False,
+            'status':'SOURCE_REPAIR_REQUIRED' if source_failures else 'REVIEW_REQUIRED','decision_eligible':False,
             'execution_authorized':False}
 
 def run():
