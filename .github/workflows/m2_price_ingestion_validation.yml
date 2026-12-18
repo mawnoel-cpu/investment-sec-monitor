@@ -1,5 +1,5 @@
 name: M2 approved rules and source readiness validation
-# Independent Nasdaq reference fingerprints; no market values are exported.
+# Reconcile Nasdaq fingerprints and show separate price/volume failures; no market values exported.
 on:
   push:
     branches: [m2-1a-sec-validation]

@@ -27,6 +27,16 @@ api('/api/v1/paper-account').then(r=>{if(!r.ok)throw Error('Practice account una
   if(review.status==='NOT_RUN'){p(panel,'Source paper review has not yet run on this account.');return;}
   p(panel,'Source paper review: '+review.current_outcome+' · '+review.status.toLowerCase());
   p(panel,review.record.reason+'. No purchase is authorised.');
+  const comparison=review.record.source_prices?.independent_comparison;
+  if(comparison&&comparison.status!=='NOT_RUN'){
+   p(panel,'Independent daily-data comparison: '+comparison.status.toLowerCase().replaceAll('_',' '));
+   for(const row of comparison.instruments||[]){
+    const n=row.sessions_checked;
+    p(panel,row.instrument+' · Closing prices matched '+(n-row.close_mismatch_sessions.length)+'/'+n+' · Trading volumes matched '+(n-row.volume_mismatch_sessions.length)+'/'+n);
+    if(row.missing_reference_sessions.length)p(panel,'Missing reference sessions: '+row.missing_reference_sessions.length);
+   }
+   p(panel,'Price adjustments and total returns remain unverified.');
+  }
   const time=new Date(review.record.window.expires_at).toLocaleString('en-CA',{timeZone:'America/Toronto'});
   p(panel,'Decision deadline: '+time+' Toronto time. An unchanged source packet cannot extend this deadline.');
  }).catch(e=>p(panel,e.message));

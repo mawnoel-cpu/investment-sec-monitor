@@ -80,14 +80,29 @@ async def run():
                 body=await page.locator('body').inner_text()
                 assert 'RESEARCH ONLY' in body and 'SYNTHETIC FIXTURE' in body
                 assert 'Hosted research unavailable' in body
+                # Exercise mismatch presentation with a clearly synthetic API response.
+                async def synthetic_mismatch(route):
+                    await route.fulfill(json={'status':'CURRENT','current_outcome':'REJECT','record':{
+                        'reason':'Independent price or trading-volume check failed',
+                        'window':{'expires_at':datetime.now(timezone.utc).isoformat()},
+                        'source_prices':{'independent_comparison':{'status':'MISMATCH','instruments':[{
+                            'instrument':'XNGS:AAPL','sessions_checked':84,
+                            'close_mismatch_sessions':[], 'volume_mismatch_sessions':['2026-12-17'],
+                            'missing_reference_sessions':[]}]}}}})
+                await page.route('**/api/v1/paper-source-review',synthetic_mismatch)
+                await page.reload(wait_until='domcontentloaded')
+                await page.get_by_text('Independent daily-data comparison: mismatch',exact=True).wait_for()
+                await page.get_by_text('XNGS:AAPL · Closing prices matched 84/84 · Trading volumes matched 83/84',exact=True).wait_for()
                 await page.screenshot(path=str(ROOT/'ui_desktop.png'),full_page=True)
                 await page.set_viewport_size({'width':390,'height':844})
                 await page.screenshot(path=str(ROOT/'ui_mobile.png'),full_page=True)
                 assert not await page.evaluate('document.documentElement.scrollWidth > window.innerWidth')
+                await page.get_by_text('SYNTHETIC FIXTURE — example decision',exact=True).click()
                 await page.get_by_text('Decision evidence IDs and configuration hash',exact=True).click()
                 await page.locator('a[href^="/api/v1/evidence/"]').first.click()
                 await page.get_by_role('heading',name='Research record',exact=True).wait_for()
                 assert not await page.evaluate('document.documentElement.scrollWidth > window.innerWidth')
+                await page.unroute('**/api/v1/paper-source-review',synthetic_mismatch)
             finally:
                 server.terminate();server.wait(timeout=5)
             token=secrets.token_urlsafe(32)
@@ -112,6 +127,7 @@ async def run():
             assert not errors,errors
             report=dict(status='PASS',desktop=True,mobile=True,mode_visible=True,source_failure_visible=True,
                         practice_account=True,approved_rules_visible=True,synthetic_example_collapsed_by_default=True,
+                        independent_mismatch_visible=True,mismatch_display_data='SYNTHETIC_API_RESPONSE',
                         evidence_links=True,token_flow=True,token_not_persisted_in_browser=True,
                         page_errors=errors,horizontal_overflow=False,browser_version=browser.version,
                         data_mode='SYNTHETIC_FIXTURE',public_app_deployed=False)

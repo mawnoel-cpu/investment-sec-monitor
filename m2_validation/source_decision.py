@@ -146,7 +146,12 @@ def review(db,request,clock=None):
             raise ConflictError('Configuration changed during source review')
         existing=checked(db.execute('SELECT id,payload FROM paper_source_reviews WHERE material_key=?',(material,)).fetchone())
         if existing:return existing
-        receipt=dict(schema_version='0.20',account_id=account['account_id'],account_mode=account['mode'],
+        reason='Source checks passed; investment qualification remains incomplete'
+        if violations:
+            reason=('Independent price or trading-volume check failed'
+                    if violations==['INDEPENDENT_PRICE_REFERENCE_NOT_RECONCILED']
+                    else 'Allocation or source checks failed')
+        receipt=dict(schema_version='0.21',account_id=account['account_id'],account_mode=account['mode'],
                      mode='SOURCE_PAPER_READINESS',asof=request['asof'],outcome='REJECT' if violations else 'CONDITIONAL',
                      proposed_action='NO_NEW_POSITION',proposal_scope='ALLOCATION_VALIDATION_ONLY',
                      policy_id=account['policy']['id'],snapshot_id=account['snapshot']['id'],rules_id=rules['id'],
@@ -155,7 +160,7 @@ def review(db,request,clock=None):
                      source_prices=prices,source_issuers=issuers,violations=sorted(set(violations)),
                      missing_qualification=missing,
                      trigger='Reassess the proposed allocation only after each missing qualification is satisfied before expiry; otherwise reject this proposal at expiry.',
-                     reason='Allocation violates approved rules' if violations else 'Source checks passed; investment qualification remains incomplete',
+                     reason=reason,
                      counterargument='Data completeness and acceptable sizing do not establish an advantage over cash or other investments.',
                      decision_eligible=False,execution_authorized=False,changes_account=False,
                      original_price_values_retained_in_receipt=False,material_key=material)

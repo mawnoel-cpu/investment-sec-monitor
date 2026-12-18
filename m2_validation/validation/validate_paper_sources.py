@@ -96,13 +96,13 @@ def exercise_practice_limits(db,stamp):
 def run():
     stamp=datetime.now(timezone.utc).isoformat()
     end=iso(stamp).date();start=end-timedelta(days=120)
-    report=dict(schema_version='0.20',status='FAILED',started_at=stamp,
+    report=dict(schema_version='0.21',status='FAILED',started_at=stamp,
                 scope='Actual source adapters and limit plumbing; no investment decision',
                 mode='SOURCE_NON_DISPLAY_TEST',decision_eligible=False,execution_authorized=False,
                 raw_prices_retained=False,raw_prices_displayed=False,
                 adjustment_semantics_verified=False,qualified_recommendation_generated=False,
                 code_sha256={name:hashlib.sha256(Path(name).read_bytes()).hexdigest()
-                    for name in ('price_adapter.py','sec_adapter.py','filing_verification.py','paper_account.py','decision_policy.py','source_decision.py','engine.py')})
+                    for name in ('price_adapter.py','sec_adapter.py','filing_verification.py','paper_account.py','decision_policy.py','source_decision.py','engine.py','price_verification.py','validation/independent_price_references.json')})
     with closing(connect(':memory:')) as db:
         init_prices(db);init_reviews(db)
         first=collect_prices(db,UNIVERSE,start.isoformat(),end.isoformat(),transient=True)
@@ -192,7 +192,9 @@ def run():
             and report['source_bars_remain_ineligible'] and not report['persistent_database_files'])
     source_checks=report['approved_rules_source_review']
     passed=passed and all(source_checks[k] for k in ('repeat_did_not_extend_deadline','stale_inputs_rejected','expiry_rejects_proposal','receipt_readback','original_account_unchanged'))
-    passed=passed and source_checks['record']['outcome']=='CONDITIONAL' and not source_checks['record']['decision_eligible']
+    expected_outcome='CONDITIONAL' if report['independent_price_comparison']['status']=='EXACT_MATCH' else 'REJECT'
+    passed=passed and source_checks['record']['outcome']==expected_outcome and not source_checks['record']['decision_eligible']
+    report['operational_checks']='PASS' if passed else 'FAIL'
     passed=passed and report['independent_price_comparison']['status']=='EXACT_MATCH'
     report['status']='PASS' if passed else 'PARTIAL'
     report['completed_at']=datetime.now(timezone.utc).isoformat()

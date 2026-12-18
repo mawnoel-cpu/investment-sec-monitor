@@ -63,6 +63,16 @@ class IndependentPriceTests(unittest.TestCase):
         self.db.execute('UPDATE price_snapshots SET payload=?,sha256=? WHERE id=?',(canonical(data),digest(data),sid));self.db.commit()
         self.assertRaises(ValueError,latest_check,self.db,self.run['id'],STAMP)
 
+    def test_rehashed_wrong_source_and_unavailable_session_fail(self):
+        for mutation in ('wrong_source','future_session'):
+            refs=copy.deepcopy(self.refs)
+            if mutation=='wrong_source':
+                refs[0]['source_url']='https://www.nasdaq.com/market-activity/stocks/incorrect/historical'
+            else:
+                refs[0]['records']['2027-01-04']=next(iter(refs[0]['records'].values()))
+            refs[0]['id']=digest({k:v for k,v in refs[0].items() if k!='id'})
+            self.assertRaises(ValueError,check_run,self.db,self.run['id'],refs,STAMP)
+
     def test_reference_scope_and_receipt_corruption_fail(self):
         self.assertRaises(ValueError,check_run,self.db,self.run['id'],self.refs[:1],STAMP)
         check_run(self.db,self.run['id'],self.refs,STAMP)

@@ -34,8 +34,7 @@ def fingerprint(instrument, session, field, value):
     return digest([VERSION, instrument, session, field, normalized])
 
 
-def reference_from_csv(content, instrument, source_url, captured_at):
-    """Operator import of a downloaded Nasdaq CSV, not a second collector."""
+def validate_source_identity(instrument, source_url):
     mic, symbol = instrument.split(':')
     identity(dict(symbol=symbol, mic=mic, currency='USD'))
     path = urlparse(source_url)
@@ -44,6 +43,12 @@ def reference_from_csv(content, instrument, source_url, captured_at):
                              f'/market-activity/etf/{symbol.lower()}/historical')
         or path.username or path.password or path.fragment):
         raise ValueError('Reference identity or source mismatch')
+    return dict(symbol=symbol, mic=mic, currency='USD')
+
+
+def reference_from_csv(content, instrument, source_url, captured_at):
+    """Operator import of a downloaded Nasdaq CSV, not a second collector."""
+    item = validate_source_identity(instrument, source_url)
     stamp = iso(captured_at)
     if not isinstance(content, bytes) or not 0 < len(content) < 2_000_000:
         raise ValueError('Reference byte budget')
@@ -64,7 +69,6 @@ def reference_from_csv(content, instrument, source_url, captured_at):
         }
     if not records:
         raise ValueError('Empty reference')
-    item = dict(symbol=symbol, mic=mic, currency='USD')
     expected = provider_ready_sessions(item, min(records), max(records), captured_at)
     if set(expected) != set(records):
         raise ValueError('Incomplete reference calendar')
@@ -79,6 +83,8 @@ def reference_from_csv(content, instrument, source_url, captured_at):
 
 
 def validate_reference(reference, asof):
+    if not isinstance(reference, dict):
+        raise ValueError('Invalid reference')
     payload = {k:v for k,v in reference.items() if k != 'id'}
     if digest(payload) != reference.get('id') or reference.get('schema_version') != VERSION:
         raise ValueError('Reference integrity')
@@ -88,6 +94,10 @@ def validate_reference(reference, asof):
         raise ValueError('Reference scope')
     if reference.get('normalization') != 'CLOSE_CENTS_HALF_UP_AND_INTEGER_VOLUME':
         raise ValueError('Reference normalization')
+    item = validate_source_identity(reference['instrument'], reference['source_url'])
+    if (reference.get('capture_method') != 'OPERATOR_DOWNLOAD_FROM_RENDERED_SOURCE_PAGE'
+        or not re.fullmatch('[a-f0-9]{64}', reference.get('source_file_sha256', ''))):
+        raise ValueError('Reference capture provenance')
     records = reference['records']
     if not isinstance(records, dict) or not 1 <= len(records) <= 370:
         raise ValueError('Reference coverage')
@@ -96,6 +106,9 @@ def validate_reference(reference, asof):
         if set(row) != {'close_sha256','volume_sha256'} or any(
             not isinstance(v,str) or not re.fullmatch('[a-f0-9]{64}',v) for v in row.values()):
             raise ValueError('Invalid reference fingerprints')
+    available = provider_ready_sessions(item, min(records), max(records), reference['captured_at'])
+    if not set(records) <= set(available):
+        raise ValueError('Reference contains unavailable sessions')
     return reference
 
 
