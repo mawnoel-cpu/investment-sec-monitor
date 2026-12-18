@@ -39,14 +39,14 @@ def run():
                            quarantined=archive['quarantined_count'],skipped_empty=archive['skipped_empty']))
         total+=archive['accepted_count'];quarantined+=archive['quarantined_count'];skipped_empty+=archive['skipped_empty']
     receipt=dict(mode='FT_HISTORICAL_ARCHIVE',source_book=BOOK,
-                 chunks=chunks,accepted=total,quarantined=quarantined,skipped_empty=skipped_empty,skipped_empty=skipped_empty,
+                 chunks=chunks,accepted=total,quarantined=quarantined,skipped_empty=skipped_empty,
                  decision_eligible=False,execution_authorized=False,
                  note='Historical context only; not connected to qualified M2 decision inputs')
     saved=put('research','ft-historical-archive-manifest',receipt)
     if get('research','ft-historical-archive-manifest')!=receipt:
         raise RuntimeError('FT archive manifest readback mismatch')
     print(canonical(dict(status='ARCHIVED',manifest_id=saved,
-                         chunks=len(chunks),accepted=total,quarantined=quarantined,
+                         chunks=len(chunks),accepted=total,quarantined=quarantined,skipped_empty=skipped_empty,
                          decision_eligible=False)))
 
 if __name__=='__main__':
