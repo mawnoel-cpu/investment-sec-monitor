@@ -13,7 +13,7 @@ from risk_analytics import financial_stress
 from financial_diagnostics import diagnose
 from validation.build_private_publication import restore
 
-ISSUERS={'AAPL':'0000320193','MSFT':'0000789019','XOM':'0000034088','CVX':'0000093410'}
+ISSUERS={'AAPL':'0000320193','MSFT':'0000789019','XOM':'0002115436','CVX':'0000093410'}
 MICS={'AAPL':'XNGS','MSFT':'XNGS','XOM':'XNYS','CVX':'XNYS'}
 
 def analyse(db,packet):
