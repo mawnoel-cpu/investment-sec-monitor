@@ -86,6 +86,29 @@ def import_batch(db,bundle,mode='ARCHIVE',clock=now):
         if json.loads(db.execute('SELECT payload FROM gmail_import_runs WHERE id=?',(rid,)).fetchone()[0])!=receipt:raise RuntimeError('receipt readback')
     return receipt
 
+def research_context(db, *, ticker=None, limit=100):
+    """Verified historical evidence handoff for M2 research, never a trading signal.
+
+    Historical publisher calibration and FT game weights are descriptive only.
+    """
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError('bounded research limit required')
+    if ticker is not None and (not isinstance(ticker,str) or not re.fullmatch(r'[A-Z][A-Z0-9.]{0,9}',ticker)):
+        raise ValueError('invalid research ticker')
+    rows=db.execute("SELECT evidence_id,sha,payload FROM gmail_research WHERE mode='ARCHIVE' ORDER BY evidence_id LIMIT ?",(limit+1,)).fetchall()
+    if len(rows)>limit:
+        raise ValueError('historical evidence exceeds requested bound')
+    items=[]
+    for eid,sha,raw in rows:
+        item=json.loads(raw)
+        if item.get('evidence_id')!=eid or digest(item)!=sha or item.get('decision_eligible') is not False or item.get('decision_weight')!='0':
+            raise ValueError('historical research integrity or isolation failure')
+        if ticker is None or ticker in re.split(r'[,;/\\s]+',str(item.get('topic','')).upper()):
+            items.append({k:item.get(k) for k in ('evidence_id','topic','observed_date','source_url','publisher','title','research_summary','counterpoint','legacy_quality','calibration_at_import','limitations')})
+    return dict(mode='HISTORICAL_RESEARCH_CONTEXT',records=items,count=len(items),
+                decision_eligible=False,decision_weight='0',execution_authorized=False,
+                note='Historical FT evidence only. Reverify original source, date and mandate before analytical use.')
+
 def read_workbook(first,last,qfirst,qlast):
     import gspread
     from google.oauth2.service_account import Credentials
