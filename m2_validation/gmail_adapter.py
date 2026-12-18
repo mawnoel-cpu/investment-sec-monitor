@@ -128,9 +128,12 @@ def archive_workbook_rows(rows, *, first_row):
     """
     if type(first_row) is not int or first_row < 8 or not isinstance(rows,list) or not 1 <= len(rows) <= 100:
         raise ValueError('bounded Evidence slice required')
-    accepted=[];quarantined=[];seen=set()
+    accepted=[];quarantined=[];seen=set();skipped_empty=0
     for i,row in enumerate(rows):
         sheet_row=first_row+i
+        if not row or not any(str(v).strip() for v in row):
+            skipped_empty+=1
+            continue
         try:
             item=workbook_context_row(row,sheet_row=sheet_row)
             if item['evidence_id'] in seen:
@@ -141,7 +144,7 @@ def archive_workbook_rows(rows, *, first_row):
             quarantined.append(dict(sheet_row=sheet_row,reason=type(exc).__name__))
     return dict(mode='FT_HISTORICAL_ARCHIVE',first_row=first_row,last_row=first_row+len(rows)-1,
                 accepted=accepted,quarantined=quarantined,accepted_count=len(accepted),
-                quarantined_count=len(quarantined),decision_eligible=False,
+                quarantined_count=len(quarantined),skipped_empty=skipped_empty,decision_eligible=False,
                 execution_authorized=False,decision_weight='0')
 
 def research_context(db, *, ticker=None, limit=100):
