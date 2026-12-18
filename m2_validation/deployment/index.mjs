@@ -10,7 +10,7 @@ const url=new URL(connection);
 if(!url.hostname.endsWith('.neon.tech') || url.username!=='m2_private_reader') throw Error('Read-only database identity required');
 url.searchParams.delete('sslmode');url.searchParams.delete('channel_binding');
 const pool=new pg.Pool({connectionString:url.href,max:2,connectionTimeoutMillis:10000,
- idleTimeoutMillis:10000,ssl:{rejectUnauthorized:true},options:'-c default_transaction_read_only=on -c statement_timeout=10000'});
+ idleTimeoutMillis:10000,ssl:{rejectUnauthorized:true},statement_timeout:10000,query_timeout:12000});
 pool.on('error',()=>{}); // Idle disconnects are recovered by the next query.
 const headers={
  'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
