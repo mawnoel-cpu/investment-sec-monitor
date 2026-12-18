@@ -63,7 +63,7 @@ def run():
     stamp=datetime.now(timezone.utc);end=stamp.date();start=end-timedelta(days=120)
     db=connect(':memory:');init_reviews(db);init_prices(db)
     # Current annual and YTD reports, plus prior-year comparative periods.
-    sec=collect(db,ISSUERS,(end-timedelta(days=560)).isoformat())
+    sec=collect(db,ISSUERS,(end-timedelta(days=850)).isoformat())
     reviews=[];documents=[];errors=[]
     client=SecClient(os.environ['SEC_CONTACT_EMAIL'])
     try:
