@@ -41,6 +41,18 @@ def build(packet,repair,inputs,config,dependencies):
     reviewed_at=datetime.fromisoformat(inputs['request']['asof'].replace('Z','+00:00'))
     if reviewed_at < packet_at:
         raise ValueError('FRESH_REVIEW_REQUIRED: source packet is newer than qualified analyst inputs; new review and independent references required')
+    # The analyst cutoff must also cover every independently captured reference.
+    # Never infer a fresh price comparison merely because an old CSV covers prior sessions.
+    from price_adapter import provider_ready_sessions
+    from price_verification import validate_reference
+    for reference in inputs['references']:
+        validate_reference(reference,inputs['request']['asof'])
+        records=reference['records']
+        instrument=reference['instrument']
+        mic,symbol=instrument.split(':',1)
+        ready=provider_ready_sessions({'symbol':symbol,'mic':mic,'currency':'USD'},min(records),packet_at.date().isoformat(),packet['asof'])
+        if ready and max(ready) not in records:
+            raise ValueError('FRESH_REFERENCE_REQUIRED: latest completed source session is not independently covered for '+instrument)
     db=restore(packet,repair);asof=inputs['request']['asof']
     install(db,config['account'],recorded_at=asof);install_rules(db,config['rules'],recorded_at=asof)
     account=status(db,asof=asof)
