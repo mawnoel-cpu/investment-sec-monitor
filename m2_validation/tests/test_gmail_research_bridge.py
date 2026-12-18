@@ -62,6 +62,13 @@ class HistoricalResearchBridgeTests(unittest.TestCase):
         self.assertIsNone(result['accepted'][1]['source_url'])
         self.assertFalse(result['accepted'][1]['decision_eligible'])
 
+    def test_formula_only_rows_are_skipped(self):
+        row=['','','','','','0','','','','','0','0']
+        result=archive_workbook_rows([row],first_row=1908)
+        self.assertEqual(result['skipped_empty'],1)
+        self.assertEqual(result['quarantined_count'],0)
+        self.assertEqual(result['accepted_count'],0)
+
     def test_invalid_bounds_rejected(self):
         for n in (0,101,True):
             self.assertRaises(ValueError,research_context,self.db,limit=n)
