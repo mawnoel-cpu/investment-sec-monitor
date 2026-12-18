@@ -48,6 +48,18 @@ def build(packet,repair,inputs,config,dependencies):
     sources.extend(dict(label=url.split('/')[2]+' — supporting source',url=url) for url in inputs['memo']['sources'])
     research=dict(mode='SOURCE',asof=asof,summary='144 selected annual/quarterly facts reconciled; 52 company documents included in the review. Prices matched across 84 sessions for each reviewed instrument. Company judgments remain estimates, not guarantees.',sources=sources,
                   excluded_candidates=inputs['memo']['excluded_candidates'])
+    # Historical FT research is exposed as provenance-only context, not as
+    # a scored or qualified company assessment. Never alter decision inputs.
+    archive=get('research','ft-historical-archive-manifest')
+    if archive is not None:
+        if (archive.get('mode')!='FT_HISTORICAL_ARCHIVE' or
+            archive.get('decision_eligible') is not False or
+            archive.get('execution_authorized') is not False):
+            raise ValueError('Invalid FT historical research manifest')
+        research['historical_ft_context']=dict(status='ARCHIVED_UNREVIEWED',
+            accepted=archive['accepted'],quarantined=archive['quarantined'],
+            chunks=len(archive['chunks']),decision_eligible=False,
+            note='FT game research is historical context only; original sources must be reverified.')
     publication=dict(schema_version='0.23',dependencies=dependencies,endpoints={
         '/api/v1/source-decision':review,'/api/v1/paper-source-review':review,'/api/v1/paper-account':account,
         '/api/v1/source-research':research,'/api/v1/storage':dict(status='PRIVATE_NEON_PERSISTED',refresh_mode='Explicit source collection and analyst review',
