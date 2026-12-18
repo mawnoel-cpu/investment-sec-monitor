@@ -1,5 +1,5 @@
 name: M2 one-shot FT historical research import
-# Reconcile sparse Evidence grid rows; retain immutable prior receipts.
+# Preserve non-HTTP Gmail provenance and missing dates; retain immutable prior receipts.
 on:
   push:
     branches: [m2-1a-sec-validation]
