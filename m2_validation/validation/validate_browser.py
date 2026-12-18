@@ -17,6 +17,8 @@ from demo import make_fixture
 from engine import connect,init,ingest,evaluate
 from paper_account import install
 from validation.paper_fixture import fixture_config
+from validation.rules_fixture import fixture_rules
+from decision_policy import install as install_rules
 from playwright.async_api import async_playwright
 
 
@@ -26,7 +28,9 @@ def seed(path):
         init(db);records,config=make_fixture()
         assert ingest(db,records,'FIXTURE',expected=len(records))['status']=='COMPLETE'
         evaluate(db,config)
-        install(db,fixture_config((datetime.now(timezone.utc)-timedelta(minutes=1)).isoformat()))
+        effective=(datetime.now(timezone.utc)-timedelta(minutes=1)).isoformat()
+        account=install(db,fixture_config(effective))
+        install_rules(db,fixture_rules(account['policy']['id'],effective))
     finally:db.close()
 
 
@@ -67,7 +71,7 @@ async def run():
             try:
                 await visit(page,url,server)
                 await page.get_by_role('heading',name='Practice account — synthetic test',exact=True).wait_for()
-                await page.get_by_text('Starter settings saved. No qualified paper decision yet.',exact=True).wait_for()
+                await page.get_by_text('Practice rules approved.',exact=False).wait_for()
                 assert '100,000.00' in await page.locator('#paper-account-status').inner_text()
                 assert not await page.get_by_role('heading',name='ACT · ROTATE — simulated decision').is_visible()
                 await page.get_by_text('SYNTHETIC FIXTURE — example decision',exact=True).click()
@@ -107,7 +111,7 @@ async def run():
                 server.terminate();server.wait(timeout=5)
             assert not errors,errors
             report=dict(status='PASS',desktop=True,mobile=True,mode_visible=True,source_failure_visible=True,
-                        practice_account=True,synthetic_example_collapsed_by_default=True,
+                        practice_account=True,approved_rules_visible=True,synthetic_example_collapsed_by_default=True,
                         evidence_links=True,token_flow=True,token_not_persisted_in_browser=True,
                         page_errors=errors,horizontal_overflow=False,browser_version=browser.version,
                         data_mode='SYNTHETIC_FIXTURE',public_app_deployed=False)

@@ -1,4 +1,4 @@
-name: M2 actual source adapters and paper limits validation
+name: M2 approved rules and source readiness validation
 # The packaged price regression fixture is committed alongside these checks.
 on:
   push:
@@ -22,6 +22,14 @@ jobs:
           python -m unittest discover -s tests -p test_transient_prices.py
           python -m unittest discover -s tests -p test_price_adapter.py
           python -m unittest discover -s tests -p test_paper_account.py
+          python -m unittest discover -s tests -p test_decision_policy.py
+          python -m unittest discover -s tests -p test_source_decision.py
+      - name: Check desktop, mobile and private access
+        working-directory: m2_validation
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          python validation/validate_browser.py
       - name: Exercise real SEC and Twelve Data adapters in memory
         env:
           SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
@@ -35,5 +43,13 @@ jobs:
         with:
           name: m2-paper-source-validation
           path: m2_validation/paper_sources_validation_receipt.json
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Preserve interface checks without screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m2-interface-validation
+          path: m2_validation/ui_validation_receipt.json
           retention-days: 7
           if-no-files-found: warn

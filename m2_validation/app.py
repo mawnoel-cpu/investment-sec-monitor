@@ -8,7 +8,7 @@ from demo import run
 from sec_adapter import init_sec,summary
 ROOT=Path(__file__).parent
 DB=Path(os.environ.get('M2_DB',str(ROOT/'research.sqlite')))
-app=FastAPI(title='Trading desk — M2 research',version='0.18',docs_url=None,redoc_url=None)
+app=FastAPI(title='Trading desk — M2 research',version='0.20',docs_url=None,redoc_url=None)
 from security import ResearchBoundary
 app.add_middleware(ResearchBoundary)
 
@@ -202,3 +202,12 @@ def paper_limit_check(request:dict):
         except ConflictError as exc:raise HTTPException(409,str(exc)) from None
         except IntegrityError:raise HTTPException(503,'Practice account integrity check failed') from None
         except (ValueError,KeyError,TypeError,ArithmeticError) as exc:raise HTTPException(400,str(exc)) from None
+
+@app.get('/api/v1/paper-source-review')
+def paper_source_review(account_id:str='PAPER-001'):
+    if os.environ.get('M2_READ_DATABASE_URL'):
+        raise HTTPException(503,'Source paper review requires the local validated store')
+    from source_decision import latest
+    with reader() as db:
+        try:return latest(db,account_id)
+        except (RuntimeError,ValueError):raise HTTPException(503,'Source paper review integrity check failed') from None

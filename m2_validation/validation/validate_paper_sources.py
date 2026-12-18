@@ -19,6 +19,9 @@ from price_adapter import (collect as collect_prices, compare_run, identity,
                            init_prices, parse, provider_ready_sessions)
 from sec_adapter import collect as collect_sec
 from validation.paper_fixture import fixture_config
+from validation.rules_fixture import fixture_rules
+from decision_policy import install as install_rules
+from source_decision import review as source_review,latest as latest_review
 
 UNIVERSE=[dict(symbol='AAPL',mic='XNGS',currency='USD'),
           dict(symbol='XOM',mic='XNYS',currency='USD'),
@@ -92,13 +95,13 @@ def exercise_practice_limits(db,stamp):
 def run():
     stamp=datetime.now(timezone.utc).isoformat()
     end=iso(stamp).date();start=end-timedelta(days=120)
-    report=dict(schema_version='0.19',status='FAILED',started_at=stamp,
+    report=dict(schema_version='0.20',status='FAILED',started_at=stamp,
                 scope='Actual source adapters and limit plumbing; no investment decision',
                 mode='SOURCE_NON_DISPLAY_TEST',decision_eligible=False,execution_authorized=False,
                 raw_prices_retained=False,raw_prices_displayed=False,
                 adjustment_semantics_verified=False,qualified_recommendation_generated=False,
                 code_sha256={name:hashlib.sha256(Path(name).read_bytes()).hexdigest()
-                    for name in ('price_adapter.py','sec_adapter.py','filing_verification.py','paper_account.py','engine.py')})
+                    for name in ('price_adapter.py','sec_adapter.py','filing_verification.py','paper_account.py','decision_policy.py','source_decision.py','engine.py')})
     with closing(connect(':memory:')) as db:
         init_prices(db);init_reviews(db)
         first=collect_prices(db,UNIVERSE,start.isoformat(),end.isoformat(),transient=True)
@@ -143,6 +146,29 @@ def run():
             originals.append(item)
         report['originals']=originals
         report['practice_limit_checks']=exercise_practice_limits(db,datetime.now(timezone.utc).isoformat())
+        approved_at=datetime.now(timezone.utc).isoformat()
+        account=status(db,asof=approved_at)
+        rules=install_rules(db,fixture_rules(account['policy']['id'],approved_at),approved_at)
+        request=dict(account_id=account['account_id'],expected_policy_id=account['policy']['id'],
+                     expected_snapshot_id=account['snapshot']['id'],expected_rules_id=rules['id'],
+                     price_run_id=first['id'],issuers={'XNGS:AAPL':'0000320193','XNYS:XOM':'0002115436'},
+                     target_weights={'XNGS:AAPL':'10','XNYS:XOM':'10','CASH':'80'},
+                     instrument_metadata={'XNGS:AAPL':dict(sector='XLK',asset_type='COMMON_STOCK',listing_country='US'),
+                                          'XNYS:XOM':dict(sector='XLE',asset_type='COMMON_STOCK',listing_country='US')},
+                     asof=datetime.now(timezone.utc).isoformat())
+        review=source_review(db,request)
+        repeated=source_review(db,{**request,'price_run_id':second['id']})
+        future=(iso(request['asof'])+timedelta(days=4)).isoformat()
+        stale_rejected=False
+        try:source_review(db,{**request,'asof':future},clock=future)
+        except ValueError:stale_rejected=True
+        expires=latest_review(db,asof=review['window']['expires_at'])
+        saved=db.execute('SELECT payload FROM paper_source_reviews WHERE id=?',(review['id'],)).fetchone()[0]
+        report['approved_rules_source_review']=dict(record=review,
+            repeat_did_not_extend_deadline=review==repeated,stale_inputs_rejected=stale_rejected,
+            expiry_rejects_proposal=expires['status']=='EXPIRED' and expires['current_outcome']=='REJECT',
+            receipt_readback=digest(json.loads(saved))==review['id'],
+            original_account_unchanged=status(db)['snapshot']==account['snapshot'])
         report['database_integrity']=db.execute('PRAGMA integrity_check').fetchone()[0]
         report['foreign_key_errors']=len(db.execute('PRAGMA foreign_key_check').fetchall())
         report['saved_decision_count']=db.execute('SELECT count(*) FROM decisions').fetchone()[0]
@@ -160,6 +186,9 @@ def run():
             and all(practice[k] for k in ('costs_left_unapproved','position_cap_enforced','repeat_idempotent','opening_account_unchanged','no_decision_eligibility'))
             and report['database_integrity']=='ok' and report['foreign_key_errors']==report['saved_decision_count']==0
             and report['source_bars_remain_ineligible'] and not report['persistent_database_files'])
+    source_checks=report['approved_rules_source_review']
+    passed=passed and all(source_checks[k] for k in ('repeat_did_not_extend_deadline','stale_inputs_rejected','expiry_rejects_proposal','receipt_readback','original_account_unchanged'))
+    passed=passed and source_checks['record']['outcome']=='CONDITIONAL' and not source_checks['record']['decision_eligible']
     report['status']='PASS' if passed else 'PARTIAL'
     report['completed_at']=datetime.now(timezone.utc).isoformat()
     if numeric_price_values_present(report):raise RuntimeError('Refusing to export market values')

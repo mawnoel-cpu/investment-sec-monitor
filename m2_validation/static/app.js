@@ -13,9 +13,23 @@ api('/api/v1/paper-account').then(r=>{if(!r.ok)throw Error('Practice account una
  p(panel,'Virtual cash: '+money(snapshot.cash)+' '+settings.currency+' · Holdings: '+snapshot.positions.length+' · Pending orders: '+snapshot.pending_orders.length);
  p(panel,'Stock limit '+settings.max_position_percent+'% · Sector limit '+settings.max_sector_percent+'% · Minimum cash '+settings.min_cash_percent+'%');
  p(panel,'US ordinary shares · '+settings.horizon_days+'-day decision horizon · No borrowing');
- p(panel,'Starter settings saved. No qualified paper decision yet.');
- p(panel,'Still needed: permitted and validated prices, qualified source evidence, and reviewed costs, risk and timing settings.');
+ const rules=o.decision_rules;
+ if(rules?.status==='ACTIVE'){
+  p(panel,'Practice rules approved. Modelled trading cost '+rules.rules.cost_per_side_percent+'% each way · Liquidity floor US$50 million daily · Purchase pause at 10% account drawdown');
+  p(panel,'Stress test: 30% equity decline, maximum 25% account loss · Recheck next session; expire at its close');
+  p(panel,'Still needed: verified price adjustments, complete company evidence and a qualified investment comparison.');
+ }else{
+  p(panel,'Starter settings saved. No qualified paper decision yet.');
+  p(panel,rules?.status==='REAPPROVAL_REQUIRED'?'Changed starter limits need a matching decision-rule approval.':'Detailed practice rules are not yet approved.');
+ }
  const details=el('details');details.append(el('summary','Saved practice setup and remaining checks'));p(details,'Policy version '+o.policy.version+' · Effective '+o.policy.effective_at);p(details,'Policy ID: '+o.policy.id);p(details,'Opening snapshot: '+snapshot.id);for(const gate of o.missing_gates)p(details,gate.replaceAll('_',' ').toLowerCase());panel.append(details);
+ api('/api/v1/paper-source-review').then(r=>{if(!r.ok)throw Error('Source review unavailable');return r.json()}).then(review=>{
+  if(review.status==='NOT_RUN'){p(panel,'Source paper review has not yet run on this account.');return;}
+  p(panel,'Source paper review: '+review.current_outcome+' · '+review.status.toLowerCase());
+  p(panel,review.record.reason+'. No purchase is authorised.');
+  const time=new Date(review.record.window.expires_at).toLocaleString('en-CA',{timeZone:'America/Toronto'});
+  p(panel,'Decision deadline: '+time+' Toronto time. An unchanged source packet cannot extend this deadline.');
+ }).catch(e=>p(panel,e.message));
 }).catch(e=>{document.getElementById('paper-account-status').replaceChildren(el('h2','Practice account'),el('p',e.message))});
 api('/api/v1/desk').then(r=>{if(!r.ok)throw Error('Desk unavailable: '+r.status);return r.json()}).then(o=>{let root=document.getElementById('content');root.replaceChildren();let d=o.decision;let s=section(root,d.action+(d.transaction?' · '+d.transaction:'')+' — simulated decision');p(s,d.incumbent+' → '+d.candidate);p(s,d.reason);p(s,'As of '+d.asof+' | Deadline '+d.deadline);let t=el('table');let row=el('tr');['Instrument','Current','Proposed'].forEach(v=>row.append(el('th',v)));t.append(row);for(let k of new Set([...Object.keys(d.current_weights),...Object.keys(d.proposed_weights)])){let row=el('tr');[k,pct(d.current_weights[k]||0),pct(d.proposed_weights[k]||0)].forEach(v=>row.append(el('td',v)));t.append(row)}s.append(t);p(s,'Cash: '+pct(d.cash_before)+' → '+pct(d.cash_after));p(s,'Funding: '+d.funding);p(s,'Scenario comparison: '+pct(d.comparison_edge)+' | '+d.comparison_basis);p(s,'Counterargument: '+d.counterargument);p(s,'Invalidation: '+d.invalidation);p(s,'Execution: '+d.execution_window);if(d.errors.length)p(s,d.errors.join('; '));let m=section(root,'Research-only relative strength');for(let [k,v] of Object.entries(d.metrics)){p(m,k+': '+Object.entries(v).map(([n,x])=>n+' sessions '+(x.rs_pp??'unknown')+' pp (accel '+(x.acceleration_pp??'unknown')+')').join(' | '))}let h=section(root,'Data and operational receipts');for(let r of o.receipts)p(h,r.mode+' import: '+r.status+' · '+r.verified_records+' records · '+(r.errors.join('; ')||'readback passed'));p(h,'Archived workbook samples: '+JSON.stringify(o.archive_counts)+'; excluded from fixture decisions. Original provider availability not verified.');let det=el('details');det.append(el('summary','Decision evidence IDs and configuration hash'));p(det,'Decision ID: '+d.id);p(det,'Policy hash: '+d.policy_hash);for(let id of d.input_ids){let a=el('a',id.slice(0,16)+'…');a.href='/api/v1/evidence/'+id;let line=el('p');line.append(a);det.append(line)}h.append(det)}).catch(e=>{let r=document.getElementById('content');r.textContent=e.message;r.setAttribute('role','alert')});
 

@@ -1,0 +1,109 @@
+"""Entire source path with mocked transports and explicitly synthetic accounts."""
+import copy
+import json
+import unittest
+from unittest.mock import patch
+from engine import connect,canonical
+from paper_account import install as account_install,status
+from decision_policy import install as rules_install
+from validation.paper_fixture import fixture_config
+from validation.rules_fixture import fixture_rules
+from price_adapter import init_prices,collect as prices
+from sec_adapter import collect as sec
+from filing_verification import init_reviews,verify_filing
+from source_decision import review,latest
+from test_price_adapter import Feed,A,B,START,END,STAMP
+from test_sec_adapter import Fake,U,CIK,ACC
+from test_filing_verification import document
+
+
+class LiquidFeed(Feed):
+    def fetch(self,query):
+        response=super().fetch(query)
+        for row in response['values']:row['volume']='1000000'
+        return response
+
+
+class Original:
+    def get_filing(self,*args):return document()
+    def close(self):pass
+
+
+class SourceReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.setup_sources(LiquidFeed())
+
+    def setup_sources(self,feed):
+        self.db=connect(':memory:');self.addCleanup(self.db.close)
+        init_prices(self.db);init_reviews(self.db)
+        with patch('price_adapter.TwelveData',return_value=feed):
+            self.prices=prices(self.db,[A,B],START,END,clock=lambda:STAMP,transient=True)
+        with patch('sec_adapter.SecClient',return_value=Fake()):
+            self.sec=sec(self.db,U,'2026-10-01',clock=lambda:STAMP)
+        with patch('filing_verification.SecClient',return_value=Original()):
+            verify_filing(self.db,CIK,ACC,clock=lambda:STAMP)
+        self.account=account_install(self.db,fixture_config(STAMP),recorded_at=STAMP)
+        self.rules=rules_install(self.db,fixture_rules(self.account['policy']['id'],STAMP),STAMP)
+        self.q=dict(account_id='PAPER-001',expected_policy_id=self.account['policy']['id'],
+                    expected_snapshot_id=self.account['snapshot']['id'],expected_rules_id=self.rules['id'],
+                    price_run_id=self.prices['id'],issuers={'XNGS:AAPL':CIK},
+                    target_weights={'XNGS:AAPL':'10','CASH':'90'},
+                    instrument_metadata={'XNGS:AAPL':dict(sector='XLK',asset_type='COMMON_STOCK',listing_country='US')},asof=STAMP)
+
+    def test_conditional_is_source_backed_but_not_qualified(self):
+        r=review(self.db,self.q,clock=STAMP)
+        self.assertEqual(r['outcome'],'CONDITIONAL')
+        self.assertEqual(r['constraints']['cost_usd'],'10.00')
+        self.assertTrue(r['source_prices']['instruments'][0]['liquidity_pass'])
+        self.assertEqual(r['source_issuers'][0]['matched_facts'],1)
+        self.assertFalse(r['decision_eligible']);self.assertFalse(r['execution_authorized'])
+        self.assertEqual(status(self.db,asof=STAMP)['snapshot'],self.account['snapshot'])
+        self.assertNotIn('raw_close',json.dumps(r))
+        self.assertEqual(self.db.execute('SELECT count(*) FROM decisions').fetchone()[0],0)
+
+    def test_repeat_cannot_extend_expiry(self):
+        first=review(self.db,self.q,clock=STAMP)
+        later='2026-12-15T18:00:00+00:00'
+        second=review(self.db,{**self.q,'asof':later},clock=later)
+        self.assertEqual(first,second)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM paper_source_reviews').fetchone()[0],1)
+        expired=latest(self.db,asof=first['window']['expires_at'])
+        self.assertEqual(expired['status'],'EXPIRED');self.assertEqual(expired['current_outcome'],'REJECT')
+
+    def test_low_liquidity_rejects_allocation(self):
+        self.setup_sources(Feed())
+        self.assertEqual(self.prices['status'],'COMPLETE')
+        r=review(self.db,self.q,clock=STAMP)
+        self.assertEqual(r['outcome'],'REJECT')
+        self.assertIn('XNGS:AAPL:LIQUIDITY_MISSING_OR_BELOW_FLOOR',r['violations'])
+
+    def test_revision_cannot_be_promoted_by_outer_run_status(self):
+        with patch('price_adapter.TwelveData',return_value=Feed()):
+            changed=prices(self.db,[A,B],START,END,clock=lambda:STAMP,transient=True)
+        self.assertEqual(changed['status'],'PARTIAL')
+        changed['status']='COMPLETE'
+        self.db.execute('UPDATE price_runs SET status=?,payload=? WHERE id=?',('COMPLETE',canonical(changed),changed['id']));self.db.commit()
+        self.assertRaises(ValueError,review,self.db,{**self.q,'price_run_id':changed['id']},STAMP)
+
+    def test_missing_stale_and_corrupt_prices_cannot_pass(self):
+        for q,clock in [({**self.q,'price_run_id':'missing'},STAMP),({**self.q,'asof':'2026-12-17T17:00:00Z'},'2026-12-17T17:00:00Z')]:
+            self.assertRaises(ValueError,review,self.db,q,clock)
+        self.db.execute("UPDATE price_snapshots SET sha256='bad'");self.db.commit()
+        self.assertRaises(ValueError,review,self.db,self.q,STAMP)
+
+    def test_mutated_original_facts_cannot_pass(self):
+        self.db.execute("UPDATE sec_facts SET payload=replace(payload,'123','124')");self.db.commit()
+        self.assertRaises(ValueError,review,self.db,self.q,STAMP)
+
+    def test_stale_sec_cannot_pass(self):
+        run=json.loads(self.db.execute('SELECT payload FROM sec_runs').fetchone()[0])
+        run['completed_at']='2026-12-14T17:00:00Z'
+        self.db.execute('UPDATE sec_runs SET payload=?',(canonical(run),));self.db.commit()
+        self.assertRaises(ValueError,review,self.db,self.q,STAMP)
+
+    def test_stale_configuration_is_rejected(self):
+        from paper_account import ConflictError
+        self.assertRaises(ConflictError,review,self.db,{**self.q,'expected_rules_id':'stale'},STAMP)
+
+    def test_unapproved_request_fields_are_rejected(self):
+        self.assertRaises(ValueError,review,self.db,{**self.q,'cost_per_side_percent':'0'},STAMP)

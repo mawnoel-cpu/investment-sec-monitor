@@ -148,14 +148,18 @@ def status(db,account_id='PAPER-001',asof=None):
     if not snapshot or snapshot['account_id']!=account_id or snapshot['mode']!=policy['mode'] or snapshot['weights']!={'CASH':'100'} or snapshot['positions'] or snapshot['pending_orders'] or snapshot['reserved_cash']!='0.00' or snapshot['cash']!=policy['settings']['initial_cash'] or snapshot['nav']!=snapshot['cash']:
         raise IntegrityError('Practice snapshot differs from validated opening state')
     if iso(snapshot['asof'])>clock:raise IntegrityError('Practice snapshot is after cutoff')
+    from decision_policy import active,RESOLVED_GATES
+    try:rules=active(db,account_id,policy['id'],clock.isoformat())
+    except RuntimeError:raise IntegrityError('Decision policy integrity failure') from None
+    missing=[g for g in OPEN_GATES if rules['status']!='ACTIVE' or g not in RESOLVED_GATES]
     return dict(schema_version=SCHEMA_VERSION,status='STARTER_CONFIGURED',mode=policy['mode'],
                 account_id=account_id,asof=clock.isoformat(),policy=policy,snapshot=snapshot,
-                missing_gates=list(OPEN_GATES),decision_eligible=False,execution_authorized=False,
+                decision_rules=rules,missing_gates=missing,decision_eligible=False,execution_authorized=False,
                 note='Approved practice settings only. No qualified paper decision, fill or live order.')
 
 
 def check_limits(db,request,clock=None):
-    if not isinstance(request,dict) or set(request)!=REQUEST_KEYS:raise ValueError('Invalid limit-check contract; caller limits are not accepted')
+    if not isinstance(request,dict) or set(request) not in (REQUEST_KEYS,REQUEST_KEYS|{'expected_rules_id'}):raise ValueError('Invalid limit-check contract; caller limits are not accepted')
     asof=iso(request['asof']);current_clock=iso(clock) if clock else now()
     if asof>current_clock:raise ValueError('Future check cutoff')
     # Always bind to the current policy, not a historical policy selected by the caller.
@@ -165,6 +169,14 @@ def check_limits(db,request,clock=None):
         account=status(db,request['account_id'],current_clock.isoformat())
         if account['status']!='STARTER_CONFIGURED':raise ConflictError('Practice account is not configured')
         policy=account['policy'];snapshot=account['snapshot'];settings=policy['settings']
+        rules=account['decision_rules']
+        if rules['status']=='REAPPROVAL_REQUIRED':raise ConflictError('Decision rules require approval for this starter policy')
+        if rules['status']=='ACTIVE' and request.get('expected_rules_id')!=rules['id']:
+            raise ConflictError('Decision rules changed; refresh before checking')
+        if rules['status']=='ACTIVE' and asof<iso(rules['effective_at']):
+            raise ConflictError('Check predates approved decision rules')
+        if rules['status']!='ACTIVE' and request.get('expected_rules_id') is not None:
+            raise ConflictError('Decision rules are not active')
         if request['expected_policy_id']!=policy['id'] or request['expected_snapshot_id']!=snapshot['id']:
             raise ConflictError('Practice policy or snapshot changed; refresh before checking')
         if asof<max(iso(policy['effective_at']),iso(snapshot['asof'])):raise ConflictError('Check predates approved setup')
@@ -183,7 +195,16 @@ def check_limits(db,request,clock=None):
             if item['asset_type']!='COMMON_STOCK' or item['listing_country']!='US':scope_errors.append('INSTRUMENT_OUTSIDE_APPROVED_SCOPE')
         errors,exposure=allocation_violations(target,amount(settings['max_position_percent']),amount(settings['min_cash_percent']),sectors,amount(settings['max_sector_percent']))
         errors=sorted(set(errors+scope_errors))
-        estimate=request['estimated_cost_usd'];net_nav=None;target_values=None
+        estimate=request['estimated_cost_usd'];net_nav=None;target_values=None;risk=None
+        if rules['status']=='ACTIVE':
+            from decision_policy import constraints,next_window
+            risk=constraints(snapshot,target,rules['rules'])
+            if estimate is not None and amount(estimate)!=amount(risk['cost_usd']):
+                raise ValueError('Caller cost differs from approved cost model')
+            estimate=risk['cost_usd']
+            if not risk['stress_pass']:errors.append('ACCOUNT_STRESS_LIMIT_BREACH')
+            if risk['drawdown_purchase_pause'] and any(k!='CASH' and v>0 for k,v in target.items()):errors.append('DRAWDOWN_PURCHASE_PAUSE')
+            if deadline!=iso(next_window(request['asof'])['expires_at']):raise ValueError('Deadline differs from approved next-session expiry')
         if estimate is None:errors.append('MISSING_COST_ESTIMATE')
         else:
             cost=amount(estimate);nav=amount(snapshot['nav'])
@@ -197,10 +218,11 @@ def check_limits(db,request,clock=None):
                      target_weights={k:str(v) for k,v in target.items()},
                      sector_weights={k:str(v) for k,v in exposure.items()},
                      estimated_post_cost_nav=str(net_nav) if net_nav is not None else None,
-                     target_values=target_values,missing_gates=list(OPEN_GATES),
+                     target_values=target_values,missing_gates=account['missing_gates'],
                      metadata_status='CALLER_SUPPLIED_UNVERIFIED',decision_eligible=False,
                      execution_authorized=False,changes_account=False,
                      note='Allocation arithmetic only; no investment recommendation or fill.')
+        if risk is not None:receipt.update(decision_rules_id=rules['id'],approved_rule_checks=risk)
         rid=digest(receipt)
         db.execute('INSERT OR IGNORE INTO paper_limit_checks VALUES (?,?,?,?,?)',(rid,account['account_id'],policy['id'],snapshot['id'],canonical(receipt)))
         saved=checked(db.execute('SELECT id,payload FROM paper_limit_checks WHERE id=?',(rid,)).fetchone())
