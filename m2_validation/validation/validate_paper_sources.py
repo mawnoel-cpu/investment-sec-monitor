@@ -22,6 +22,7 @@ from validation.paper_fixture import fixture_config
 from validation.rules_fixture import fixture_rules
 from decision_policy import install as install_rules
 from source_decision import review as source_review,latest as latest_review
+from price_verification import check_run as check_independent_prices
 
 UNIVERSE=[dict(symbol='AAPL',mic='XNGS',currency='USD'),
           dict(symbol='XOM',mic='XNYS',currency='USD'),
@@ -120,6 +121,9 @@ def run():
         second=collect_prices(db,UNIVERSE,start.isoformat(),end.isoformat(),transient=True)
         report['price_repeat']=second
         report['price_repeat_idempotent']=second['status']=='COMPLETE' and all(r['new_bars']==0 and r['revisions']==0 for r in second['results'])
+        references=json.loads(Path('validation/independent_price_references.json').read_text())
+        report['independent_price_comparison']=check_independent_prices(db,first['id'],references,datetime.now(timezone.utc).isoformat())
+        check_independent_prices(db,second['id'],references,datetime.now(timezone.utc).isoformat())
         discovery=collect_sec(db,ISSUERS,start.isoformat())
         report['sec_discovery']=dict(status=discovery['status'],run_id=discovery['id'],
             results=[{k:r[k] for k in ('ticker','cik','filings','facts','filings_status','facts_status')} for r in discovery['results']])
@@ -189,6 +193,7 @@ def run():
     source_checks=report['approved_rules_source_review']
     passed=passed and all(source_checks[k] for k in ('repeat_did_not_extend_deadline','stale_inputs_rejected','expiry_rejects_proposal','receipt_readback','original_account_unchanged'))
     passed=passed and source_checks['record']['outcome']=='CONDITIONAL' and not source_checks['record']['decision_eligible']
+    passed=passed and report['independent_price_comparison']['status']=='EXACT_MATCH'
     report['status']='PASS' if passed else 'PARTIAL'
     report['completed_at']=datetime.now(timezone.utc).isoformat()
     if numeric_price_values_present(report):raise RuntimeError('Refusing to export market values')

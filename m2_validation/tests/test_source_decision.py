@@ -107,3 +107,27 @@ class SourceReviewTests(unittest.TestCase):
 
     def test_unapproved_request_fields_are_rejected(self):
         self.assertRaises(ValueError,review,self.db,{**self.q,'cost_per_side_percent':'0'},STAMP)
+
+    def test_new_independent_disagreement_replaces_previous_conditional(self):
+        from price_verification import reference_from_csv,check_run,fingerprint
+        from engine import digest
+        first=review(self.db,self.q,clock=STAMP)
+        refs=[]
+        for q,p in self.db.execute('SELECT request,payload FROM price_snapshots'):
+            req,data=json.loads(q),json.loads(p)
+            if req['adjust']!='none':continue
+            lines=['Date,Close/Last,Volume,Open,High,Low']
+            for row in data['values']:
+                y,m,d=row['datetime'].split('-')
+                lines.append(','.join([f'{m}/{d}/{y}',row['close'],row['volume'],row['open'],row['high'],row['low']]))
+            symbol=req['symbol'];category='etf' if symbol=='SPY' else 'stocks'
+            refs.append(reference_from_csv(('\n'.join(lines)+'\n').encode(),req['mic_code']+':'+symbol,
+                f'https://www.nasdaq.com/market-activity/{category}/{symbol.lower()}/historical',STAMP))
+        ref=refs[0];day=min(ref['records'])
+        ref['records'][day]['close_sha256']=fingerprint(ref['instrument'],day,'close','1.23')
+        ref['id']=digest({k:v for k,v in ref.items() if k!='id'})
+        check_run(self.db,self.prices['id'],refs,STAMP)
+        second=review(self.db,self.q,clock=STAMP)
+        self.assertNotEqual(first['id'],second['id']);self.assertEqual(second['outcome'],'REJECT')
+        self.assertIn('INDEPENDENT_PRICE_REFERENCE_NOT_RECONCILED',second['violations'])
+        self.assertEqual(second,review(self.db,self.q,clock=STAMP))

@@ -1,5 +1,5 @@
 name: M2 approved rules and source readiness validation
-# The packaged price regression fixture is committed alongside these checks.
+# Independent Nasdaq reference fingerprints; no market values are exported.
 on:
   push:
     branches: [m2-1a-sec-validation]
@@ -24,6 +24,7 @@ jobs:
           python -m unittest discover -s tests -p test_paper_account.py
           python -m unittest discover -s tests -p test_decision_policy.py
           python -m unittest discover -s tests -p test_source_decision.py
+          python -m unittest discover -s tests -p test_price_verification.py
       - name: Check desktop, mobile and private access
         working-directory: m2_validation
         run: |

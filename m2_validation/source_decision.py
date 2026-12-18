@@ -10,6 +10,7 @@ from engine import canonical, digest, iso, dec
 from paper_account import status, check_limits, ConflictError, checked
 from decision_policy import next_window
 from price_adapter import identity, parse, provider_ready_sessions, compare_run
+from price_verification import latest_check
 
 
 def init_reviews(db):
@@ -56,7 +57,8 @@ def price_evidence(db,run_id,instruments,asof,rules):
                             liquidity_pass=liquid,comparison_windows_computed=all(r['status']=='RESEARCH_ONLY' for r in comparison),
                             total_return_verified=False))
     return dict(status='COMPLETE',instruments=results,lineage=sorted(lineage),
-                adjustment_validation='UNVERIFIED',price_run_id=run_id)
+                adjustment_validation='UNVERIFIED',price_run_id=run_id,
+                independent_comparison=latest_check(db,run_id,asof))
 
 
 def issuer_evidence(db,issuers,asof):
@@ -125,13 +127,17 @@ def review(db,request,clock=None):
     check=check_limits(db,{k:request[k] for k in ('account_id','expected_policy_id','expected_snapshot_id','expected_rules_id','target_weights','instrument_metadata','asof')}|
                        {'deadline':window['expires_at'],'estimated_cost_usd':None},clock=stamp.isoformat())
     violations=list(check['violations'])
+    if prices['independent_comparison']['status'] in ('MISMATCH','INCOMPLETE'):
+        violations.append('INDEPENDENT_PRICE_REFERENCE_NOT_RECONCILED')
     for row in prices['instruments']:
         if row['liquidity_pass'] is not True:violations.append(row['instrument']+':LIQUIDITY_MISSING_OR_BELOW_FLOOR')
         if not row['comparison_windows_computed']:violations.append(row['instrument']+':COMPARISON_WINDOW_MISSING')
     missing=['INDEPENDENT_PRICE_AND_ADJUSTMENT_VALIDATION','VERIFIED_INSTRUMENT_AND_SECTOR_MAPPING',
              'SOURCE_VALUATION_THESIS_AND_ALTERNATIVE_COMPARISON','COMPLETE_ANNUAL_QUARTERLY_AND_LATER_FILING_ANALYSIS']
+    independent=prices['independent_comparison']
+    reference_material={k:independent[k] for k in ('status','reference_ids','instruments') if k in independent}
     material=digest([account['policy']['id'],account['snapshot']['id'],rules['id'],prices['lineage'],issuers,
-                     request['target_weights'],request['instrument_metadata']])
+                     request['target_weights'],request['instrument_metadata'],reference_material])
     init_reviews(db)
     db.execute('BEGIN IMMEDIATE')
     with db:
