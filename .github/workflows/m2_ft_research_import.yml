@@ -1,5 +1,5 @@
 name: M2 one-shot FT historical research import
-# Re-run after Python syntax repair; preserve non-HTTP provenance; retain immutable prior receipts.
+# Reconcile formula-only empty rows without altering original workbook; retain immutable prior receipts.
 on:
   push:
     branches: [m2-1a-sec-validation]
