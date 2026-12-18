@@ -2,7 +2,10 @@ name: M2.1f bounded source ingestion
 on:
   push:
     branches: [m2-1a-sec-validation]
-    paths: [.github/workflows/m2_source_ingestion.yml]
+    paths: [.github/workflows/m2_source_ingestion.yml, m2_validation/validation/complete_sources.py, m2_validation/price_adapter.py]
+concurrency:
+  group: m2-source-ingestion-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -46,7 +49,7 @@ jobs:
 
   refresh_private_packet:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
