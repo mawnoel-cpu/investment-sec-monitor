@@ -5,15 +5,19 @@ from risk_analytics import number
 from macro_adapter import utc
 
 
-def diagnose(db,cik,accession,asof,start,prior_accession=None,prior_start=None):
+def diagnose(db,cik,accession,asof,start,prior_accession=None,prior_start=None,*,mode='FIXTURE'):
+    if mode not in ('FIXTURE','SOURCE'):raise ValueError('Invalid data mode')
     cutoff=utc(asof)
     def load(acc,begin):
-        f=db.execute("SELECT payload,first_seen FROM sec_filings WHERE mode='FIXTURE' AND cik=? AND accession=?",(cik,acc)).fetchone()
+        if mode=='SOURCE':
+            from filing_verification import verified_facts
+            verified_facts(db,cik,acc,asof)
+        f=db.execute("SELECT payload,first_seen FROM sec_filings WHERE mode=? AND cik=? AND accession=?",(mode,cik,acc)).fetchone()
         if not f or utc(f[1])>cutoff: raise ValueError('filing unavailable')
         end=json.loads(f[0])['report_period']; days=(date.fromisoformat(end)-date.fromisoformat(begin)).days+1
         if days<=0 or date.fromisoformat(end)>cutoff.date(): raise ValueError('invalid period')
         tags={}
-        for p,seen in db.execute("SELECT payload,first_seen FROM sec_facts WHERE mode='FIXTURE' AND cik=? AND accession=?",(cik,acc)):
+        for p,seen in db.execute("SELECT payload,first_seen FROM sec_facts WHERE mode=? AND cik=? AND accession=?",(mode,cik,acc)):
             r=json.loads(p)
             if utc(seen)>cutoff: raise ValueError('future fact')
             if r['taxonomy']!='us-gaap' or r['end']!=end or r['start']!=begin: continue
@@ -38,4 +42,4 @@ def diagnose(db,cik,accession,asof,start,prior_accession=None,prior_start=None):
         if k in t and k in p:metrics['net_income_change']=t[k]-p[k]
         k='WeightedAverageNumberOfDilutedSharesOutstanding'
         if k in t and k in p and p[k]>0 and t[k]>0:metrics['diluted_weighted_shares_change_percent']=(t[k]/p[k]-1)*100
-    return {'mode':'FIXTURE','decision_eligible':False,'period_start':start,'period_end':end,'accession':accession,'prior_accession':prior_accession,'metrics':{k:str(v) if v is not None else None for k,v in metrics.items()},'missing_metrics':[k for k,v in metrics.items() if v is None],'refinancing_risk':'UNASSESSED','sector_benchmark':'UNASSESSED','note':'FCF proxy excludes other investing flows; interest coverage is not debt service coverage; weighted shares changes are not proof of issuance.'}
+    return {'mode':mode,'decision_eligible':False,'period_start':start,'period_end':end,'accession':accession,'prior_accession':prior_accession,'metrics':{k:str(v) if v is not None else None for k,v in metrics.items()},'missing_metrics':[k for k,v in metrics.items() if v is None],'refinancing_risk':'UNASSESSED','sector_benchmark':'UNASSESSED','note':'FCF proxy excludes other investing flows; interest coverage is not debt service coverage; weighted shares changes are not proof of issuance.'}

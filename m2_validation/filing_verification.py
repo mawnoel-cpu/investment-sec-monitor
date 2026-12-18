@@ -367,5 +367,28 @@ def main():
     return 0 if receipt['status'] == 'COMPLETE' else 1
 
 
+def verified_facts(db,cik,accession,asof):
+    """Read current SOURCE facts only after checking original-document lineage."""
+    cutoff=iso(asof)
+    row=db.execute("SELECT payload,first_seen FROM sec_filings WHERE mode='SOURCE' AND cik=? AND accession=?",(cik,accession)).fetchone()
+    if not row or iso(row[1])>cutoff:raise ValueError('Source filing unavailable at cutoff')
+    filing=json.loads(row[0])
+    reported={rid:json.loads(p) for rid,p,seen in db.execute("SELECT id,payload,first_seen FROM sec_facts WHERE mode='SOURCE' AND cik=? AND accession=?",(cik,accession)) if iso(seen)<=cutoff}
+    valid=[]
+    for rid,p,h in db.execute("SELECT id,payload,sha256 FROM sec_document_reviews WHERE mode='SOURCE' AND cik=? AND accession=?",(cik,accession)):
+        review=json.loads(p)
+        if digest(review)!=h:raise ValueError('Original review integrity failure')
+        if iso(review['retrieved_at'])>cutoff:continue
+        key=digest(['SOURCE',cik,accession,review['parser_version'],review['document_sha256'],digest(reported)])
+        if rid!=key or review['id']!=rid or review['original_url']!=filing['original_url']:
+            raise ValueError('Original review lineage mismatch')
+        if review['status']=='COMPLETE' and not review['issues'] and reconcile(review,reported)==review['reconciliation']:
+            valid.append(review)
+    if len(valid)!=1 or not reported:raise ValueError('One reconciled original source report required')
+    review=valid[0]
+    if review['reconciliation']['missing'] or review['reconciliation']['conflicting']:raise ValueError('Unreconciled original facts')
+    return filing,list(review['facts'].values()),review['id']
+
+
 if __name__ == '__main__':
     raise SystemExit(main())

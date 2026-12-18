@@ -32,13 +32,17 @@ def macro_regime(db,run_id,asof):
     slope=series['DGS10'][1]-series['DGS2'][1]
     return {'curve_spread_pp':str(slope),'curve':'INVERTED' if slope<0 else 'FLAT' if slope==0 else 'POSITIVE','real_yield_percent':str(series['DFII10'][1]),'net_tightening_percent':str(series['DRTSCILM'][1]),'lending':'TIGHTENING' if series['DRTSCILM'][1]>0 else 'EASING' if series['DRTSCILM'][1]<0 else 'NEUTRAL','dates':{k:str(v[0]) for k,v in series.items()},'decision_eligible':False,'mode':'FIXTURE','note':'Descriptive indicators only; not a recession or return forecast.'}
 
-def financial_stress(db,cik,accession,asof):
+def financial_stress(db,cik,accession,asof,*,mode='FIXTURE'):
+    if mode not in ('FIXTURE','SOURCE'):raise ValueError('Invalid data mode')
+    if mode=='SOURCE':
+        from filing_verification import verified_facts
+        verified_facts(db,cik,accession,asof)
     cutoff=utc(asof)
-    f=db.execute("SELECT payload,first_seen FROM sec_filings WHERE mode='FIXTURE' AND cik=? AND accession=?",(cik,accession)).fetchone()
+    f=db.execute("SELECT payload,first_seen FROM sec_filings WHERE mode=? AND cik=? AND accession=?",(mode,cik,accession)).fetchone()
     if not f or utc(f[1])>cutoff:raise ValueError('fixture filing unavailable')
     filing=json.loads(f[0]); end=filing['report_period']
     tags={}
-    for p,seen in db.execute("SELECT payload,first_seen FROM sec_facts WHERE mode='FIXTURE' AND cik=? AND accession=?",(cik,accession)):
+    for p,seen in db.execute("SELECT payload,first_seen FROM sec_facts WHERE mode=? AND cik=? AND accession=?",(mode,cik,accession)):
         r=json.loads(p)
         if utc(seen)>cutoff:raise ValueError('future fact')
         if r['end']!=end or r['start'] is not None or r['unit']!='USD' or r['taxonomy']!='us-gaap':continue
@@ -47,4 +51,4 @@ def financial_stress(db,cik,accession,asof):
         tags[k]=v
     a,l,e=(tags.get(k) for k in ('Assets','Liabilities','StockholdersEquity'))
     if any(v is None for v in (a,l,e)) or a<=0 or l<0:raise ValueError('missing or invalid balance sheet')
-    return {'cik':cik,'accession':accession,'period':end,'liabilities_to_assets':str(l/a),'negative_equity':e<0,'decision_eligible':False,'mode':'FIXTURE','note':'Liabilities include non-debt obligations; not a solvency score or sector-comparable leverage measure.'}
+    return {'cik':cik,'accession':accession,'period':end,'liabilities_to_assets':str(l/a),'negative_equity':e<0,'decision_eligible':False,'mode':mode,'note':'Liabilities include non-debt obligations; not a solvency score or sector-comparable leverage measure.'}

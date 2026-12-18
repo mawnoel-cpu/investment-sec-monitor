@@ -1,5 +1,5 @@
 name: M2 approved rules and source readiness validation
-# Extend the same source path into the existing private Neon store; no public market-data artifacts.
+# Initialize all adapter tables before the bounded private source collection.
 on:
   push:
     branches: [m2-1a-sec-validation]

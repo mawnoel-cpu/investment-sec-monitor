@@ -10,7 +10,7 @@ from urllib.parse import urlparse, urljoin
 from engine import connect, digest
 from sec_adapter import collect, SecClient, url_filing
 from filing_verification import init_reviews, verify_filing
-from price_adapter import collect as collect_prices
+from price_adapter import collect as collect_prices, init_prices
 from practice_store import put
 
 ISSUERS=[{'ticker':'AAPL','cik':'0000320193'}, {'ticker':'MSFT','cik':'0000789019'},
@@ -61,7 +61,7 @@ def document(client,filing):
 
 def run():
     stamp=datetime.now(timezone.utc);end=stamp.date();start=end-timedelta(days=120)
-    db=connect(':memory:');init_reviews(db)
+    db=connect(':memory:');init_reviews(db);init_prices(db)
     # Current annual and YTD reports, plus prior-year comparative periods.
     sec=collect(db,ISSUERS,(end-timedelta(days=560)).isoformat())
     reviews=[];documents=[];errors=[]
@@ -83,6 +83,7 @@ def run():
                     documents.append({**document(client,filing),'cik':issuer['cik'],'ticker':issuer['ticker']})
                 except Exception as exc:errors.append(dict(ticker=issuer['ticker'],accession=filing['accession'],stage='original',error=type(exc).__name__))
     finally:client.close()
+    print('M2_SOURCE_STAGE originals_complete',flush=True)
     # Personal/internal storage is permitted. Keep this packet private; the
     # deployed UI exposes decisions and checks, not market-data displays.
     prices=collect_prices(db,UNIVERSE,start.isoformat(),end.isoformat(),authorized=True)
@@ -103,4 +104,8 @@ def run():
 
 if __name__=='__main__':
     try:run()
-    except Exception as exc:raise SystemExit('M2_COMPLETE_SOURCE_FAILED '+type(exc).__name__) from None
+    except Exception as exc:
+        import traceback
+        locations=[dict(file=os.path.basename(f.filename),line=f.lineno,function=f.name) for f in traceback.extract_tb(exc.__traceback__)]
+        print('M2_COMPLETE_SOURCE_FAILURE_LOCATION '+json.dumps(locations),flush=True)
+        raise SystemExit('M2_COMPLETE_SOURCE_FAILED '+type(exc).__name__) from None
