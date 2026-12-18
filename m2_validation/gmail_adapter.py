@@ -124,7 +124,7 @@ def workbook_context_row(row, *, sheet_row):
                 public_available_at=None,execution_authorized=False,
                 limitations=['Historical workbook context only; Gmail queue and primary source not independently reverified'] +
                 ([] if source_kind=='PUBLIC_HTTPS' else ['No independently verified public source URL']) +
-                ([] if observed else ['Observed date absent in legacy workbook'])
+                ([] if observed else ['Observed date absent in legacy workbook']))
 
 def archive_workbook_rows(rows, *, first_row):
     """Validate a bounded FT Evidence slice; quarantine unsupported rows.
