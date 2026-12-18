@@ -56,7 +56,12 @@ export default {async fetch(req){
    if(now>=recheck)return response({...item,status:'RECHECK_REQUIRED',actionable:false});
   }
   return response(item);
- }catch{return response({error:'Verified research is temporarily unavailable'},503);}
+ }catch(err){
+  const code=typeof err?.code==='string' && /^[A-Z0-9_]{2,12}$/.test(err.code)?err.code:'UNCLASSIFIED';
+  const stage=code==='UNCLASSIFIED'?'query-or-integrity':'database';
+  console.error('M2 research retrieval failed',JSON.stringify({stage,code}));
+  return response({error:'Verified research is temporarily unavailable'},503);
+ }
 }};
 
 
