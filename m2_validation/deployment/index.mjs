@@ -45,11 +45,11 @@ export default {async fetch(req){
   const dependencies=await pool.query("SELECT DISTINCT ON(kind,name) kind,name,id FROM m2_practice.artifacts WHERE kind IN ('configuration','source_packet','research') ORDER BY kind,name,sequence DESC");
   const current=new Map(dependencies.rows.map(r=>[r.kind+':'+r.name,r.id]));
   if(!Array.isArray(publication.dependencies)||publication.dependencies.some(d=>current.get(d.kind+':'+d.name)!==d.id)){
-   if(target.pathname==='/api/v1/source-decision' && item.record)return response({...item,status:'SUPERSEDED',current_outcome:'REJECT',actionable:false});
+   if((target.pathname==='/api/v1/source-decision'||target.pathname==='/api/v1/paper-source-review') && item.record)return response({...item,status:'SUPERSEDED',current_outcome:'REJECT',actionable:false});
    return response({error:'Saved publication has been superseded; refresh required'},409);
   }
   // Expiry is checked at delivery, never just at publication time.
-  if(target.pathname==='/api/v1/source-decision' && item.record){
+  if((target.pathname==='/api/v1/source-decision'||target.pathname==='/api/v1/paper-source-review') && item.record){
    const now=Date.now(),expiry=Date.parse(item.record.window.expires_at),recheck=Date.parse(item.record.window.recheck_at);
    if(!Number.isFinite(expiry)||!Number.isFinite(recheck))throw Error('Invalid decision window');
    if(now>=expiry)return response({...item,status:'EXPIRED',current_outcome:'REJECT',actionable:false});
