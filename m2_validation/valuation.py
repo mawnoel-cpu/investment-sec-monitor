@@ -42,7 +42,8 @@ def annual_valuation(db,cik,accession,run_id,instrument,asof,start,*,mode='FIXTU
         v=number(r['value'])
         if k in tags and tags[k]!=v:raise ValueError('conflicting annual fact')
         tags[k]=v
-    eps,shares,ocf,capex=(tags.get(k) for k in units)
+    eps=tags.get('EarningsPerShareDiluted');shares=tags.get('WeightedAverageNumberOfDilutedSharesOutstanding')
+    ocf=tags.get('NetCashProvidedByUsedInOperatingActivities');capex=tags.get('PaymentsToAcquirePropertyPlantAndEquipment')
     fcf=ocf-capex if ocf is not None and capex is not None and capex>=0 else None
     metrics={'annual_pe_proxy':price/eps if eps is not None and eps>0 else None,'annual_earnings_yield_percent':eps/price*100 if eps is not None else None,'annual_fcf_yield_proxy_percent':fcf/(price*shares)*100 if fcf is not None and shares is not None and shares>0 else None}
     return {'mode':mode,'decision_eligible':False,'cik':cik,'accession':accession,'run_id':run_id,'snapshot_id':sid,'period_start':start,'period_end':str(end),'price_session':last,'raw_close':str(price),'metrics':{k:str(v) if v is not None else None for k,v in metrics.items()},'missing_metrics':[k for k,v in metrics.items() if v is None],'historical_comparison':'UNASSESSED','sector_comparison':'UNASSESSED','note':'Annual reported-period proxies, not TTM. Weighted diluted shares are not current outstanding shares. Split reconciliation unverified; no fair-value or trading inference.'}
