@@ -1,5 +1,5 @@
 name: M2 one-shot FT historical research import
-# Preserve non-HTTP Gmail provenance and missing dates; retain immutable prior receipts.
+# Re-run after Python syntax repair; preserve non-HTTP provenance; retain immutable prior receipts.
 on:
   push:
     branches: [m2-1a-sec-validation]
