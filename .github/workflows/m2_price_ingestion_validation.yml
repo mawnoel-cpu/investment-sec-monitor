@@ -40,6 +40,7 @@ jobs:
         working-directory: m2_validation
         run: python validation/build_private_publication.py
       - name: Audit current source and decision age (non-authorizing)
+        if: always()
         env:
           M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
           PYTHONPATH: ${{ github.workspace }}/m2_validation
