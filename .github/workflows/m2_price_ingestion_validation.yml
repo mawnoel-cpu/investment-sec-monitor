@@ -1,5 +1,5 @@
 name: M2 approved rules and source readiness validation
-# Require corroborated prices and the approved liquidity floor; volume equality remains diagnostic.
+# Extend the same source path into the existing private Neon store; no public market-data artifacts.
 on:
   push:
     branches: [m2-1a-sec-validation]
@@ -9,7 +9,7 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,6 +46,14 @@ jobs:
           path: m2_validation/paper_sources_validation_receipt.json
           retention-days: 7
           if-no-files-found: warn
+      - name: Collect complete reports and source packet privately
+        env:
+          SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+          M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
+          PYTHONPATH: ${{ github.workspace }}/m2_validation
+        working-directory: m2_validation
+        run: python validation/complete_sources.py
       - name: Preserve interface checks without screenshots
         if: always()
         uses: actions/upload-artifact@v4
