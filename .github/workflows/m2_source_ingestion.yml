@@ -69,3 +69,9 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/m2_validation
           M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
         run: python validation/prepare_qualification.py
+      - name: Assess evidence qualification and save private disposition
+        working-directory: m2_validation
+        env:
+          PYTHONPATH: ${{ github.workspace }}/m2_validation
+          M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
+        run: python validation/assess_qualification.py
