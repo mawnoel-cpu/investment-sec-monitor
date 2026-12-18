@@ -6,6 +6,40 @@ from valuation import annual_valuation
 from sector_strength import rank_sectors, SECTORS
 from catalysts import upcoming
 
+def assess_source(db,candidates,price_run_id,asof,returns):
+    """Real-source comparisons; incomplete candidates are isolated, not ranked."""
+    from valuation import trailing_valuation
+    from datetime import date
+    rows=[];blocked=[];seen=set()
+    for c in candidates:
+        instrument=c['instrument']
+        if instrument in seen:raise ValueError('Duplicate source candidate')
+        seen.add(instrument)
+        try:
+            if c['sector'] not in SECTORS:raise ValueError('Unknown sector')
+            v=trailing_valuation(db,c['cik'],c['annual_accession'],c['latest_accession'],price_run_id,instrument,asof)
+            s=financial_stress(db,c['cik'],c['latest_accession'],asof,mode='SOURCE')
+            d=diagnose(db,c['cik'],c['latest_accession'],asof,v['latest_ytd_start'] or v['period_start'],mode='SOURCE')
+            if s['negative_equity']:raise ValueError('Negative equity requires separate analysis')
+            axes=[number(v['metrics'][k]) for k in ('ttm_earnings_yield_percent','ttm_fcf_yield_proxy_percent')]
+            if any(a<=0 for a in axes):raise ValueError('Nonpositive earnings or cash flow requires separate analysis')
+            v={k:x for k,x in v.items() if k!='raw_close'}
+            rows.append(dict(instrument=instrument,sector=c['sector'],axes=axes,valuation=v,stress=s,diagnostics=d,returns=returns['instruments'][instrument]))
+        except (ValueError,KeyError,TypeError,ArithmeticError) as exc:
+            blocked.append(dict(instrument=instrument,reason=str(exc)))
+    ranked=[]
+    for sector in sorted({r['sector'] for r in rows}):
+        group=[r for r in rows if r['sector']==sector]
+        ends=[date.fromisoformat(r['valuation']['period_end']) for r in group]
+        comparable=len(group)>=2 and (max(ends)-min(ends)).days<=7
+        if comparable:
+            for i,front in enumerate(fronts(group),1):
+                ranked.extend(dict(r,axes=[str(a) for a in r['axes']],front=i) for r in front)
+        else:blocked.extend(dict(instrument=r['instrument'],reason='Two comparable sector peers required') for r in group)
+    return dict(mode='SOURCE',asof=asof,ranked=ranked,blocked=blocked,
+        method='Within-sector TTM earnings-yield and FCF-yield Pareto comparison; matched period ends within seven days. No forecast or automatic trade score.',
+        decision_eligible=False)
+
 
 def fronts(rows):
     """Non-dominated fronts; larger is better on each declared axis."""

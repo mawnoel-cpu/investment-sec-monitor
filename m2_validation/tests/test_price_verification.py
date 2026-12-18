@@ -79,6 +79,13 @@ class IndependentPriceTests(unittest.TestCase):
         self.db.execute("UPDATE price_reference_checks SET payload='{}'");self.db.commit()
         self.assertRaises(ValueError,latest_check,self.db,self.run['id'],STAMP)
 
+    def test_explicit_subset_does_not_certify_unchecked_instrument(self):
+        scope=[self.refs[0]['instrument']]
+        r=check_run(self.db,self.run['id'],self.refs[:1],STAMP,instruments=scope)
+        self.assertEqual(r['checked_scope'],scope)
+        self.assertEqual(len(r['excluded_scope']),1)
+        self.assertEqual(r,latest_check(self.db,self.run['id'],STAMP))
+
     def test_liquidity_proof_must_remain_bound_to_last_sessions(self):
         for mutation in ('wrong_window','changed_input'):
             refs=copy.deepcopy(self.refs);ref=refs[0]

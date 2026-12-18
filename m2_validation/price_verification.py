@@ -141,7 +141,7 @@ def init_checks(db):
     db.commit()
 
 
-def check_run(db, run_id, references, asof):
+def check_run(db, run_id, references, asof, *, instruments=None):
     cutoff = iso(asof)
     row = db.execute('SELECT mode,status,payload FROM price_runs WHERE id=?',(run_id,)).fetchone()
     if not row or tuple(row[:2]) != ('SOURCE','COMPLETE'):
@@ -160,7 +160,9 @@ def check_run(db, run_id, references, asof):
         if instrument in refs:
             raise ValueError('Duplicate reference instrument')
         refs[instrument] = reference
-    if set(refs) != {r['instrument'] for r in run['results']}:
+    universe={r['instrument'] for r in run['results']}
+    scope=universe if instruments is None else set(instruments)
+    if not scope or not scope<=universe or set(refs) != scope:
         raise ValueError('Exact reference scope required')
     result, lineage, seen = [], [], set()
     for sid,mode,q,p,stamp,h in db.execute(
@@ -170,6 +172,7 @@ def check_run(db, run_id, references, asof):
             raise ValueError('Source snapshot integrity')
         item = dict(symbol=req['symbol'],mic=req['mic_code'],currency='USD')
         instrument = identity(item)
+        if instrument not in scope:continue
         key = (instrument, req['adjust'])
         if key in seen or instrument not in refs or req['adjust'] not in ('none','all'):
             raise ValueError('Unexpected or duplicate source series')
@@ -215,6 +218,7 @@ def check_run(db, run_id, references, asof):
     payload = dict(schema_version=VERSION,run_id=run_id,checked_at=cutoff.isoformat(),
         status='EXACT_MATCH' if all(r['status']=='EXACT_MATCH' for r in result) else 'MISMATCH' if any(r['status']=='MISMATCH' for r in result) else 'INCOMPLETE',
         instruments=sorted(result,key=lambda r:r['instrument']),provider_lineage=sorted(lineage),
+        checked_scope=sorted(scope),excluded_scope=sorted(universe-scope),
         closing_price_status='VERIFIED' if all(r['closing_price_status']=='VERIFIED' for r in result) else 'UNVERIFIED',
         liquidity_status='PASS' if all(r['liquidity']['status']=='PASS' for r in result) else 'UNVERIFIED',
         volume_signal_eligible=False,
@@ -245,6 +249,9 @@ def latest_check(db, run_id, asof):
         raise ValueError('Reference check integrity')
     current = []
     for sid,h,q,stamp,p in db.execute('SELECT id,sha256,request,fetched_at,payload FROM price_snapshots WHERE run_id=?',(run_id,)):
+        req=json.loads(q)
+        instrument=identity(dict(symbol=req['symbol'],mic=req['mic_code'],currency='USD'))
+        if record.get('checked_scope') is not None and instrument not in record['checked_scope']:continue
         if digest(json.loads(p)) != h:
             raise ValueError('Source changed after reference check')
         current.append([sid,h,digest(json.loads(q)),stamp])

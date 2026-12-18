@@ -1,15 +1,24 @@
 import copy
 import json
 import unittest
+from defusedxml.ElementTree import fromstring
 from unittest.mock import patch
 
 from engine import connect, digest
 from filing_verification import parse_document, reconcile, verify_filing, init_reviews
+from filing_verification import fact_text,identity_text
 from sec_adapter import collect, SecClient
 from test_sec_adapter import Fake, U, CIK, ACC, T
 
 FILING = dict(cik=CIK, accession=ACC, ticker='AAPL', form='10-K',
               report_period='2026-09-30', original_url='https://www.sec.gov/Archives/edgar/data/320193/000032019326000001/fixture.htm')
+
+class NestedTextTests(unittest.TestCase):
+    def test_split_date_keeps_whitespace(self):
+        node=fromstring('<date format="ixt:date-monthname-day-year-en"><span>June 30, </span><span><span>2026</span></span></date>')
+        self.assertEqual(fact_text(node),'June 30, 2026')
+        self.assertEqual(identity_text(node,{'ixt':'http://www.xbrl.org/inlineXBRL/transformation/2022-02-16'},'DocumentPeriodEndDate'),'2026-06-30')
+
 
 
 def document(value='123', extra='', attrs='', entity=CIK):

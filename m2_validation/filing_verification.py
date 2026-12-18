@@ -20,7 +20,7 @@ from defusedxml.ElementTree import iterparse
 from engine import canonical, connect, digest, iso
 from sec_adapter import ACC, CIK, TAGS, SecClient, init_sec, now, url_filing
 
-VERSION = 'm2-original-filing-1'
+VERSION = 'm2-original-filing-2'
 XBRLI = 'http://www.xbrl.org/2003/instance'
 IX = {'http://www.xbrl.org/2013/inlineXBRL', 'http://www.xbrl.org/2008/inlineXBRL'}
 XSI = 'http://www.w3.org/2001/XMLSchema-instance'
@@ -55,16 +55,17 @@ def taxonomy(uri):
     return None
 
 
-def fact_text(node):
+def fact_text(node, _nested=False):
     parts = [node.text or '']
     for child in node:
         uri, name = split_name(child.tag)
         if not (uri in IX and name == 'exclude'):
             if name in ('script', 'style'):
                 raise ValueError('Executable markup in fact')
-            parts.append(fact_text(child))
+            parts.append(fact_text(child, True))
         parts.append(child.tail or '')
-    return ''.join(parts).strip()
+    value=''.join(parts)
+    return value if _nested else value.strip()
 
 
 def numeric(node, namespaces):

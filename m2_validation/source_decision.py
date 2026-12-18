@@ -12,6 +12,64 @@ from decision_policy import next_window
 from price_adapter import identity, parse, provider_ready_sessions, compare_run
 from price_verification import latest_check
 
+def qualify(db,packet,memo,actions,asof):
+    """Bind a reviewed company comparison to current originals and prices."""
+    from filing_verification import verified_facts
+    from return_verification import verify_returns
+    from opportunity import assess_source
+    import hashlib
+    if digest({k:v for k,v in memo.items() if k!='id'})!=memo.get('id') or memo.get('mode')!='SOURCE_ANALYST_REVIEW':
+        raise ValueError('Analyst review integrity or mode')
+    if iso(memo['reviewed_at'])>iso(asof):raise ValueError('Future analyst review')
+    run=packet['sec_run'];cutoff=iso(asof)
+    if run['status']!='COMPLETE' or iso(run['completed_at'])>cutoff or iso(run['completed_at']).date()!=cutoff.date():
+        raise ValueError('Current complete SEC collection required')
+    live=db.execute("SELECT payload FROM sec_runs WHERE mode='SOURCE' ORDER BY rowid DESC LIMIT 1").fetchone()
+    if not live or json.loads(live[0])!=run:raise ValueError('SEC packet superseded')
+    documents={d['accession']:d for d in packet['documents']};candidates=[];qualified=[]
+    for instrument,company in memo['companies'].items():
+        cik=company['cik'];filings=[]
+        if not any(r['cik']==cik and r['filings_status']==r['facts_status']=='COMPLETE' for r in run['results']):
+            raise ValueError('Incomplete issuer collection')
+        for payload,seen in db.execute("SELECT payload,first_seen FROM sec_filings WHERE mode='SOURCE' AND cik=?",(cik,)):
+            f=json.loads(payload)
+            if iso(seen)>cutoff or date.fromisoformat(f['filed'])>cutoff.date() or f.get('accepted_at') and iso(f['accepted_at'])>cutoff:
+                raise ValueError('Future source filing')
+            if f['ticker']!=instrument.split(':')[-1]:raise ValueError('Issuer mapping mismatch')
+            filings.append(f)
+        reports=[f for f in filings if f['form'] in ('10-K','10-Q','10-K/A','10-Q/A')]
+        annual=max((f for f in reports if f['form'].startswith('10-K')),key=lambda f:(f['report_period'],f['filed']))
+        quarter=max((f for f in reports if f['form'].startswith('10-Q')),key=lambda f:(f['report_period'],f['filed']))
+        latest=max(reports,key=lambda f:(f['report_period'],f['filed']))
+        ids={annual['accession'],quarter['accession']}|{f['accession'] for f in filings if f['filed']>=latest['filed']}
+        if set(company['reviewed_documents'])!=ids:raise ValueError('Annual, quarterly or subsequent filing review missing')
+        review_ids=[];matched=0
+        for f in (annual,quarter):
+            _,facts,rid=verified_facts(db,cik,f['accession'],asof);review_ids.append(rid);matched+=len(facts)
+            original=json.loads(db.execute('SELECT payload FROM sec_document_reviews WHERE id=?',(rid,)).fetchone()[0])
+            if documents.get(f['accession'],{}).get('document_sha256')!=original['document_sha256']:
+                raise ValueError('Company text does not match reconciled original')
+        for acc in ids:
+            d=documents.get(acc)
+            if not d or d['cik']!=cik or d['document_sha256']!=company['reviewed_documents'][acc] or hashlib.sha256(d['text'].encode()).hexdigest()!=d['text_sha256']:
+                raise ValueError('Reviewed document integrity')
+        if company['instrument_metadata']!={'sector':company['sector'],'asset_type':'COMMON_STOCK','listing_country':'US'} or not company['mapping_sources']:
+            raise ValueError('Verified instrument mapping required')
+        for field in ('thesis','counterargument','filing_summary','catalyst','invalidation'):
+            if not company.get(field):raise ValueError('Incomplete company assessment: '+field)
+        candidates.append(dict(instrument=instrument,cik=cik,sector=company['sector'],annual_accession=annual['accession'],latest_accession=latest['accession']))
+        qualified.append(dict(instrument=instrument,annual_accession=annual['accession'],quarter_accession=quarter['accession'],latest_accession=latest['accession'],
+                              original_review_ids=sorted(set(review_ids)),selected_facts=matched,reviewed_documents=company['reviewed_documents']))
+    if len(candidates)<2:raise ValueError('At least two source alternatives required')
+    returns=verify_returns(db,packet['price_run']['id'],actions,asof)
+    checks=latest_check(db,packet['price_run']['id'],asof);rows={r['instrument']:r for r in checks['instruments']}
+    for c in candidates:
+        if rows.get(c['instrument'],{}).get('liquidity',{}).get('status')!='PASS':raise ValueError('Liquidity floor not met across sources')
+    assessment=assess_source(db,candidates,packet['price_run']['id'],asof,returns)
+    if len(assessment['ranked'])<2:raise ValueError('Source comparison incomplete')
+    return dict(assessment=assessment,returns=returns,issuer_reviews=qualified,price_check=checks,
+                analyst_review_id=memo['id'],source_run_id=run['id'],price_run_id=packet['price_run']['id'])
+
 
 def init_reviews(db):
     db.execute('''CREATE TABLE IF NOT EXISTS paper_source_reviews(

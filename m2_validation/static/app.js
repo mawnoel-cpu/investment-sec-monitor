@@ -3,6 +3,40 @@ const el=(tag,text)=>{let x=document.createElement(tag);if(text!==undefined)x.te
 
 let researchToken='';
 const api=(path,options={})=>fetch(path,{...options,headers:{...options.headers,...(researchToken?{Authorization:'Bearer '+researchToken}:{})}});
+async function loadPrivate(){
+ const wrapper=document.getElementById('fixture-example');wrapper.open=true;wrapper.querySelector('summary').textContent='Current source decision';
+ for(const id of ['sec-status','price-status','macro-status','gmail-status'])document.getElementById(id).hidden=true;
+ const get=async path=>{const r=await api(path);if(!r.ok)throw Error('Saved research unavailable ('+r.status+').');return r.json();};
+ const root=document.getElementById('content');root.replaceChildren(el('p','Loading verified decision…'));
+ try{
+  const [account,decision,research,storage]=await Promise.all(['/api/v1/paper-account','/api/v1/source-decision','/api/v1/source-research','/api/v1/storage'].map(get));
+  const panel=document.getElementById('paper-account-status');panel.replaceChildren(el('h2','Approved practice account'));
+  p(panel,'US$'+Number(account.snapshot.cash).toLocaleString('en-CA')+' virtual cash · '+account.snapshot.positions.length+' holdings · '+account.snapshot.pending_orders.length+' pending orders');
+  const settings=account.policy.settings;p(panel,settings.horizon_days+' days · Stock limit '+settings.max_position_percent+'% · Sector limit '+settings.max_sector_percent+'% · Cash minimum '+settings.min_cash_percent+'%');
+  root.replaceChildren();const record=decision.record;const s=section(root,decision.current_outcome+' · '+decision.status.replaceAll('_',' '));
+  if(decision.status!=='CURRENT')p(s,'This saved assessment is not current. A fresh source review is required before using it for a new decision.');
+  p(s,record.reason);p(s,record.cash_comparison);
+  const table=el('table');let tr=el('tr');for(const h of ['Instrument','Current weight','Recommended weight'])tr.append(el('th',h));table.append(tr);
+  for(const i of Object.keys(record.target_weights)){tr=el('tr');for(const v of [i,Number(record.current_weights[i]||0)+'%',Number(record.target_weights[i])+'%'])tr.append(el('td',v));table.append(tr);}s.append(table);
+  p(s,'Strongest alternative: '+record.strongest_alternative);p(s,'Counterargument: '+record.counterargument);p(s,'Reopening condition: '+record.trigger);
+  const time=value=>new Date(value).toLocaleString('en-CA',{timeZone:'America/Toronto'});
+  p(s,'Source review: '+time(record.asof)+' Toronto · Recheck: '+time(record.window.recheck_at)+' · Expires: '+time(record.window.expires_at));
+  p(s,'Modelled cost of recommended action: US$'+record.constraints.cost_usd+' · Stress loss: '+record.constraints.stress_loss_percent+'%');
+  p(s,'No account change or order has been made.');
+  const detail=section(root,'Company comparison');
+  for(const row of record.qualification.assessment.ranked){
+   const metric=row.valuation.metrics;p(detail,row.instrument+' · Reported TTM P/E '+Number(metric.ttm_pe_proxy).toFixed(2)+' · FCF-yield proxy '+Number(metric.ttm_fcf_yield_proxy_percent).toFixed(2)+'%');
+   const returns=row.returns.windows['20'];p(detail,'20-session return '+Number(returns.total_return_percent).toFixed(2)+'% · Versus SPY '+Number(returns.benchmark_relative_percentage_points).toFixed(2)+' percentage points');
+  }
+  p(detail,'These are descriptive calculations, not return forecasts. Weighted diluted shares approximate market value. FCF excludes acquisitions and finance leases.');
+  const live=document.getElementById('live-research');live.replaceChildren(el('h2','Evidence and operation'));
+  p(live,research.summary);p(live,'Volume-based signals remain disabled. Closing-price agreement and the liquidity floor are checked separately.');
+  p(live,'Returns are rebuilt from closing prices and reviewed cash dividends. Provider adjusted prices are not treated as certified total returns.');
+  p(live,'Refresh mode: '+storage.refresh_mode+'. No continuous monitoring or automatic trading is claimed.');
+  const details=el('details');details.append(el('summary','Sources and audit record'));p(details,'Decision ID: '+record.id);p(details,'Storage: '+storage.status);
+  for(const source of research.sources){const a=el('a',source.label);a.href=source.url;a.target='_blank';a.rel='noopener noreferrer';const line=el('p');line.append(a);details.append(line);}live.append(details);
+ }catch(e){root.replaceChildren(el('p',e.message));root.setAttribute('role','alert');}
+}
 function loadPanels(){
 api('/api/v1/paper-account').then(r=>{if(!r.ok)throw Error('Practice account unavailable');return r.json()}).then(o=>{
  const panel=document.getElementById('paper-account-status');
@@ -63,7 +97,7 @@ api('/api/v1/source-research').then(r=>{if(!r.ok)throw Error('Hosted research un
 }
 async function openDesk(){
   const response=await api('/api/v1/access');
-  if(response.ok){document.getElementById('access-panel').hidden=true;loadPanels();return;}
+  if(response.ok){const access=await response.json();document.getElementById('access-panel').hidden=true;if(access.mode==='PRIVATE_SOURCE_RESEARCH')await loadPrivate();else loadPanels();return;}
   if(response.status===401){document.getElementById('access-panel').hidden=false;document.getElementById('content').textContent='Enter your token to read research data.';return;}
   document.getElementById('content').textContent='Research access unavailable ('+response.status+').';
 }
