@@ -25,7 +25,7 @@ jobs:
         working-directory: m2_validation/deployment
         run: |
           npm ci --no-audit --no-fund
-          node --test test_reader.mjs
+          node --test test_reader.mjs test_server.mjs
       - name: Check desktop, mobile and private access
         working-directory: m2_validation
         run: |
