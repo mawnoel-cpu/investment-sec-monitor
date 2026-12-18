@@ -2,7 +2,7 @@
 import json
 import unittest
 from engine import connect,canonical,digest
-from gmail_adapter import init_gmail,research_context
+from gmail_adapter import init_gmail,research_context,workbook_context_row
 
 class HistoricalResearchBridgeTests(unittest.TestCase):
     def setUp(self):
@@ -34,6 +34,19 @@ class HistoricalResearchBridgeTests(unittest.TestCase):
         self.db.execute("UPDATE gmail_research SET payload=?,sha=?",
             (canonical({**self.item,'decision_eligible':True}),digest({**self.item,'decision_eligible':True})))
         self.assertRaises(ValueError,research_context,self.db)
+
+    def test_real_workbook_formats_remain_research_only(self):
+        row=['GMAIL.INTAKE.1a165f8d0c11fa0f','Utilities / AI','46317',
+             'Partial paid newsletter','https://mail.google.com/mail/u/0/#all/1a165f8d0c11fa0f',
+             '0.45','0','21','57','Unverified','0','0','P Equity Research',
+             'Substack','1a165f8d0c11fa0f','46318.09375','Headline only',
+             'GMAIL:1a165f8d0c11fa0f','Expert Call Takeaways','Original unavailable']
+        result=workbook_context_row(row,sheet_row=330)
+        self.assertEqual(result['evidence_id'],row[0])
+        self.assertEqual(result['observed_date'],'2026-10-22')
+        self.assertEqual(result['decision_weight'],'0')
+        self.assertFalse(result['decision_eligible'])
+        self.assertRaises(ValueError,workbook_context_row,['PILOT.NVDA']+row[1:5]+row[5:],sheet_row=7)
 
     def test_invalid_bounds_rejected(self):
         for n in (0,101,True):
