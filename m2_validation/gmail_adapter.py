@@ -136,7 +136,8 @@ def archive_workbook_rows(rows, *, first_row):
     accepted=[];quarantined=[];seen=set();skipped_empty=0
     for i,row in enumerate(rows):
         sheet_row=first_row+i
-        if not row or not any(str(v).strip() for v in row):
+        if not row or (not any(str(v).strip() for v in row[:5]) and
+                       not any(str(v).strip() for v in row[12:20])):
             skipped_empty+=1
             continue
         try:
