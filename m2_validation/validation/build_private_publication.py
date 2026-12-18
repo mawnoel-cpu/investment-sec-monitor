@@ -57,8 +57,11 @@ def build(packet,repair,inputs,config,dependencies):
             archive.get('decision_eligible') is not False or
             archive.get('execution_authorized') is not False):
             raise ValueError('Invalid FT historical research manifest')
+        if archive['accepted'] + archive['quarantined'] + archive.get('skipped_empty',0) != 2117:
+            raise ValueError('Historical archive count reconciliation failed')
         research['historical_ft_context']=dict(status='ARCHIVED_UNREVIEWED',
             accepted=archive['accepted'],quarantined=archive['quarantined'],
+            skipped_empty=archive.get('skipped_empty',0),
             chunks=len(archive['chunks']),decision_eligible=False,
             note='FT game research is historical context only; original sources must be reverified.',
             source_manifest_id=digest(archive))
