@@ -6,7 +6,7 @@ const api=(path,options={})=>fetch(path,{...options,headers:{...options.headers,
 async function loadPrivate(){
  const wrapper=document.getElementById('fixture-example');wrapper.open=true;wrapper.querySelector('summary').textContent='Current source decision';
  for(const id of ['sec-status','price-status','macro-status','gmail-status'])document.getElementById(id).hidden=true;
- const get=async path=>{const r=await api(path);if(!r.ok)throw Error('Saved research unavailable ('+r.status+').');return r.json();};
+ const get=async path=>{const r=await api(path);if(r.status===409)throw Error('New source evidence has arrived, but the investment assessment has not been reviewed and republished. The previous decision is superseded; no current recommendation is available.');if(!r.ok)throw Error('Saved research unavailable ('+r.status+').');return r.json();};
  const root=document.getElementById('content');root.replaceChildren(el('p','Loading verified decision…'));
  try{
   const [account,decision,research,storage]=await Promise.all(['/api/v1/paper-account','/api/v1/source-decision','/api/v1/source-research','/api/v1/storage'].map(get));
