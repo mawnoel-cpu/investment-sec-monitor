@@ -1,0 +1,68 @@
+"""Source-backed company financial snapshots; not investment recommendations.
+
+Reuses the SEC-original reconciliation, TTM valuation, balance-sheet and
+cash-flow diagnostics. A company failure is isolated and never fabricated.
+"""
+import json
+from datetime import date,timedelta
+from engine import digest
+from practice_store import get,put
+from valuation import trailing_valuation
+from risk_analytics import financial_stress
+from financial_diagnostics import diagnose
+from validation.build_private_publication import restore
+
+ISSUERS={'AAPL':'0000320193','MSFT':'0000789019','XOM':'0002115436','CVX':'0000093410'}
+MICS={'AAPL':'XNGS','MSFT':'XNGS','XOM':'XNYS','CVX':'XNYS'}
+
+def analyse(db,packet):
+    asof=packet['asof'];run_id=packet['price_run']['id']
+    output={}
+    for ticker,cik in ISSUERS.items():
+        instrument=MICS[ticker]+':'+ticker
+        try:
+            filings=[json.loads(row[0]) for row in db.execute(
+                "SELECT payload FROM sec_filings WHERE mode='SOURCE' AND cik=?",(cik,))]
+            annuals=[f for f in filings if f['form']=='10-K' and f['filed']<=asof[:10]]
+            quarters=[f for f in filings if f['form']=='10-Q' and f['filed']<=asof[:10]]
+            if not annuals or not quarters:raise ValueError('Annual and quarterly originals required')
+            annual=max(annuals,key=lambda f:(f['report_period'],f['filed']))
+            quarter=max(quarters,key=lambda f:(f['report_period'],f['filed']))
+            latest=max((annual,quarter),key=lambda f:(f['report_period'],f['filed']))
+            valuation=trailing_valuation(db,cik,annual['accession'],latest['accession'],run_id,instrument,asof)
+            stress=financial_stress(db,cik,latest['accession'],asof,mode='SOURCE')
+            start=valuation['latest_ytd_start'] or valuation['period_start']
+            diagnostics=diagnose(db,cik,latest['accession'],asof,start,mode='SOURCE')
+            metrics=valuation['metrics']
+            output[instrument]={'status':'ASSESSED','annual_accession':annual['accession'],
+                'latest_accession':latest['accession'],'period_end':valuation['period_end'],
+                'price_session':valuation['price_session'],'valuation':metrics,
+                'cash_flow':diagnostics['metrics'],'balance_sheet':{
+                  'liabilities_to_assets':stress['liabilities_to_assets'],
+                  'negative_equity':stress['negative_equity']},
+                'missing_metrics':diagnostics['missing_metrics'],
+                'verified_original_review_ids':valuation['review_ids'],
+                'limitations':[valuation['note'],diagnostics['note'],stress['note']]}
+        except (ValueError,KeyError,TypeError,ArithmeticError,IndexError) as exc:
+            output[instrument]={'status':'BLOCKED','reason':str(exc)}
+    return {'schema_version':1,'mode':'SOURCE_FINANCIAL_ANALYSIS',
+        'source_packet_id':digest(packet),'source_asof':asof,
+        'companies':output,'status':'COMPLETE' if all(v['status']=='ASSESSED' for v in output.values()) else 'PARTIAL',
+        'decision_eligible':False,'execution_authorized':False,
+        'scope':'Verified reported-period financial metrics; no guidance, forecast, fair-value or trade inference'}
+
+def run():
+    packet=get('source_packet','m2-current')
+    repair=get('research','m2-original-repair')
+    if not packet or not repair:raise RuntimeError('Source packet or original reconciliation unavailable')
+    db=restore(packet,repair)
+    report=analyse(db,packet)
+    put('research','m2-financial-analysis',report)
+    if get('research','m2-financial-analysis')!=report:
+        raise RuntimeError('Financial analysis readback mismatch')
+    print('M2_FINANCIAL_ANALYSIS',{'status':report['status'],
+       'assessed':sum(v['status']=='ASSESSED' for v in report['companies'].values()),
+       'blocked':sum(v['status']=='BLOCKED' for v in report['companies'].values()),
+       'private_readback':True,'decision_eligible':False})
+
+if __name__=='__main__':run()
