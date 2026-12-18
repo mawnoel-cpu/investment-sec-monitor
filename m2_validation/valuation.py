@@ -34,9 +34,9 @@ def annual_valuation(db,cik,accession,run_id,instrument,asof,start,*,mode='FIXTU
         matches.append((last,number(bars[last]['close']),sid))
     if len(matches)!=1:raise ValueError('one raw price snapshot required')
     last,price,sid=matches[0]; tags={}
-    units={'EarningsPerShareDiluted':'USD/shares','WeightedAverageNumberOfDilutedSharesOutstanding':'shares','NetCashProvidedByUsedInOperatingActivities':'USD','PaymentsToAcquirePropertyPlantAndEquipment':'USD'}
+    units={'EarningsPerShareDiluted':'USD/shares','WeightedAverageNumberOfDilutedSharesOutstanding':'shares','NetCashProvidedByUsedInOperatingActivities':'USD','PaymentsToAcquirePropertyPlantAndEquipment':'USD','PaymentsToAcquireProductiveAssets':'USD'}
     for p,seen in db.execute("SELECT payload,first_seen FROM sec_facts WHERE mode=? AND cik=? AND accession=?",(mode,cik,accession)):
-        r=json.loads(p); k=r['tag']
+        r=json.loads(p); k='PaymentsToAcquirePropertyPlantAndEquipment' if r['tag']=='PaymentsToAcquireProductiveAssets' else r['tag']
         if iso(seen)>cutoff:raise ValueError('future fact')
         if k not in units or r['unit']!=units[k] or r['taxonomy']!='us-gaap' or r['start']!=start or r['end']!=str(end):continue
         v=number(r['value'])
@@ -66,13 +66,13 @@ def trailing_valuation(db,cik,annual_accession,latest_accession,run_id,instrumen
     start=starts.pop()
     result=annual_valuation(db,cik,annual_accession,run_id,instrument,asof,start,mode='SOURCE')
     units={'EarningsPerShareDiluted':'USD/shares','WeightedAverageNumberOfDilutedSharesOutstanding':'shares',
-           'NetCashProvidedByUsedInOperatingActivities':'USD','PaymentsToAcquirePropertyPlantAndEquipment':'USD',
+           'NetCashProvidedByUsedInOperatingActivities':'USD','PaymentsToAcquirePropertyPlantAndEquipment':'USD','PaymentsToAcquireProductiveAssets':'USD',
            'RevenueFromContractWithCustomerExcludingAssessedTax':'USD','Revenues':'USD','SalesRevenueNet':'USD',
            'NetIncomeLoss':'USD','OperatingIncomeLoss':'USD'}
     def values(facts,begin,end):
         out={}
         for r in facts:
-            k=r['tag']
+            k='PaymentsToAcquirePropertyPlantAndEquipment' if r['tag']=='PaymentsToAcquireProductiveAssets' else r['tag']
             if k not in units or r['unit']!=units[k] or r['start']!=begin or r['end']!=end:continue
             v=number(r['value'])
             if k in out and out[k]!=v:raise ValueError('Conflicting matched-period fact')
@@ -92,7 +92,9 @@ def trailing_valuation(db,cik,annual_accession,latest_accession,run_id,instrumen
             totals[k]=totals[k]+current[k]-prior[k] if k in current and k in prior else None
     eps=totals.get('EarningsPerShareDiluted');ocf=totals.get('NetCashProvidedByUsedInOperatingActivities');capex=totals.get('PaymentsToAcquirePropertyPlantAndEquipment')
     shares=current.get('WeightedAverageNumberOfDilutedSharesOutstanding');price=number(result['raw_close'])
-    if any(x is None for x in (eps,ocf,capex,shares)) or shares<=0 or capex<0:raise ValueError('Complete earnings/cash-flow/share inputs required')
+    missing=[name for name,value in [('diluted_eps',eps),('operating_cash_flow',ocf),('capital_expenditure',capex),('diluted_shares',shares)] if value is None]
+    if missing:raise ValueError('Missing verified TTM inputs: '+', '.join(missing))
+    if shares<=0 or capex<0:raise ValueError('Invalid shares or capital expenditure')
     fcf=ocf-capex
     result.update(latest_accession=latest_accession,period_end=le,annual_period_end=ae,latest_ytd_start=quarter_start,
                   review_ids=sorted({aid,lid}),ttm_values={k:str(v) if v is not None else None for k,v in totals.items()},
