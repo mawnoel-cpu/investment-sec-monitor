@@ -4,6 +4,7 @@ Reuses the SEC-original reconciliation, TTM valuation, balance-sheet and
 cash-flow diagnostics. A company failure is isolated and never fabricated.
 """
 import json
+from copy import deepcopy
 from datetime import date,timedelta
 from engine import digest
 from practice_store import get,put
@@ -55,7 +56,9 @@ def run():
     packet=get('source_packet','m2-current')
     repair=get('research','m2-original-repair')
     if not packet or not repair:raise RuntimeError('Source packet or original reconciliation unavailable')
-    db=restore(packet,repair)
+    # Restore may replace repaired document entries in its in-memory packet.
+    # Preserve the authoritative stored packet for lineage hashing.
+    db=restore(deepcopy(packet),repair)
     report=analyse(db,packet)
     put('research','m2-financial-analysis',report)
     if get('research','m2-financial-analysis')!=report:
