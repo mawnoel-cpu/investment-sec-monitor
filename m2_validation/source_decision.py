@@ -126,15 +126,26 @@ def review(db,request,clock=None):
     issuers=issuer_evidence(db,request['issuers'],request['asof'])
     check=check_limits(db,{k:request[k] for k in ('account_id','expected_policy_id','expected_snapshot_id','expected_rules_id','target_weights','instrument_metadata','asof')}|
                        {'deadline':window['expires_at'],'estimated_cost_usd':None},clock=stamp.isoformat())
-    violations=list(check['violations'])
-    if prices['independent_comparison']['status'] in ('MISMATCH','INCOMPLETE'):
+    violations=list(check['violations']);warnings=[]
+    independent=prices['independent_comparison']
+    independently_checked={r['instrument']:r for r in independent.get('instruments',[])}
+    if independent['status']!='NOT_RUN' and independent.get('closing_price_status')!='VERIFIED':
         violations.append('INDEPENDENT_PRICE_REFERENCE_NOT_RECONCILED')
     for row in prices['instruments']:
         if row['liquidity_pass'] is not True:violations.append(row['instrument']+':LIQUIDITY_MISSING_OR_BELOW_FLOOR')
         if not row['comparison_windows_computed']:violations.append(row['instrument']+':COMPARISON_WINDOW_MISSING')
-    missing=['INDEPENDENT_PRICE_AND_ADJUSTMENT_VALIDATION','VERIFIED_INSTRUMENT_AND_SECTOR_MAPPING',
+        reference=independently_checked.get(row['instrument'])
+        if reference is not None:
+            proof=reference.get('liquidity',{})
+            same_policy=(proof.get('sessions')==rules['rules']['liquidity_sessions']
+                         and dec(proof.get('floor_usd','0'))==dec(rules['rules']['min_average_daily_traded_value_usd']))
+            if not same_policy or proof.get('status')!='PASS':
+                violations.append(row['instrument']+':LIQUIDITY_NOT_ESTABLISHED_ACROSS_SOURCES')
+    if any(r['volume_mismatch_sessions'] for r in independently_checked.values()):
+        warnings.append('VOLUME_DISAGREEMENT_RECORDED_VOLUME_SIGNALS_DISABLED')
+    missing=['VERIFIED_PRICE_ADJUSTMENTS_AND_TOTAL_RETURN','VERIFIED_INSTRUMENT_AND_SECTOR_MAPPING',
              'SOURCE_VALUATION_THESIS_AND_ALTERNATIVE_COMPARISON','COMPLETE_ANNUAL_QUARTERLY_AND_LATER_FILING_ANALYSIS']
-    independent=prices['independent_comparison']
+    if independent.get('closing_price_status')!='VERIFIED':missing.insert(0,'INDEPENDENT_CLOSING_PRICE_VALIDATION')
     reference_material={k:independent[k] for k in ('status','reference_ids','instruments') if k in independent}
     material=digest([account['policy']['id'],account['snapshot']['id'],rules['id'],prices['lineage'],issuers,
                      request['target_weights'],request['instrument_metadata'],reference_material])
@@ -147,17 +158,20 @@ def review(db,request,clock=None):
         existing=checked(db.execute('SELECT id,payload FROM paper_source_reviews WHERE material_key=?',(material,)).fetchone())
         if existing:return existing
         reason='Source checks passed; investment qualification remains incomplete'
+        if warnings:
+            reason='Closing-price and liquidity checks passed; volume disagreement is retained as a warning. Investment qualification remains incomplete'
         if violations:
             reason=('Independent price or trading-volume check failed'
                     if violations==['INDEPENDENT_PRICE_REFERENCE_NOT_RECONCILED']
                     else 'Allocation or source checks failed')
-        receipt=dict(schema_version='0.21',account_id=account['account_id'],account_mode=account['mode'],
+        receipt=dict(schema_version='0.22',account_id=account['account_id'],account_mode=account['mode'],
                      mode='SOURCE_PAPER_READINESS',asof=request['asof'],outcome='REJECT' if violations else 'CONDITIONAL',
                      proposed_action='NO_NEW_POSITION',proposal_scope='ALLOCATION_VALIDATION_ONLY',
                      policy_id=account['policy']['id'],snapshot_id=account['snapshot']['id'],rules_id=rules['id'],
                      target_weights=check['target_weights'],funding='CASH',window=window,
                      constraints=check['approved_rule_checks'],constraint_receipt_id=check['id'],
-                     source_prices=prices,source_issuers=issuers,violations=sorted(set(violations)),
+                     source_prices=prices,source_issuers=issuers,violations=sorted(set(violations)),warnings=warnings,
+                     volume_signal_eligible=False,
                      missing_qualification=missing,
                      trigger='Reassess the proposed allocation only after each missing qualification is satisfied before expiry; otherwise reject this proposal at expiry.',
                      reason=reason,

@@ -33,9 +33,11 @@ api('/api/v1/paper-account').then(r=>{if(!r.ok)throw Error('Practice account una
    for(const row of comparison.instruments||[]){
     const n=row.sessions_checked;
     p(panel,row.instrument+' · Closing prices matched '+(n-row.close_mismatch_sessions.length)+'/'+n+' · Trading volumes matched '+(n-row.volume_mismatch_sessions.length)+'/'+n);
+    if(row.liquidity?.status==='PASS')p(panel,row.instrument+' · Both sources meet the approved liquidity floor over the same '+row.liquidity.sessions+' sessions.');
     if(row.missing_reference_sessions.length)p(panel,'Missing reference sessions: '+row.missing_reference_sessions.length);
    }
    p(panel,'Price adjustments and total returns remain unverified.');
+   if(comparison.volume_signal_eligible===false)p(panel,'Volume differences remain recorded. Volume-based signals are disabled.');
   }
   const time=new Date(review.record.window.expires_at).toLocaleString('en-CA',{timeZone:'America/Toronto'});
   p(panel,'Decision deadline: '+time+' Toronto time. An unchanged source packet cannot extend this deadline.');

@@ -108,6 +108,56 @@ class SourceReviewTests(unittest.TestCase):
     def test_unapproved_request_fields_are_rejected(self):
         self.assertRaises(ValueError,review,self.db,{**self.q,'cost_per_side_percent':'0'},STAMP)
 
+    def independent_references(self, volume_override=None, floor='50000000'):
+        from price_verification import reference_from_csv
+        refs=[]
+        for q,p in self.db.execute('SELECT request,payload FROM price_snapshots'):
+            req,data=json.loads(q),json.loads(p)
+            if req['adjust']!='none':continue
+            symbol=req['symbol'];lines=['Date,Close/Last,Volume,Open,High,Low']
+            for row in data['values']:
+                y,m,d=row['datetime'].split('-')
+                volume=(volume_override or {}).get(symbol,row['volume'])
+                lines.append(','.join([f'{m}/{d}/{y}',row['close'],volume,row['open'],row['high'],row['low']]))
+            category='etf' if symbol=='SPY' else 'stocks'
+            refs.append(reference_from_csv(('\n'.join(lines)+'\n').encode(),req['mic_code']+':'+symbol,
+                f'https://www.nasdaq.com/market-activity/{category}/{symbol.lower()}/historical',STAMP,
+                liquidity_floor_usd=floor))
+        return refs
+
+    def test_volume_difference_with_liquidity_supported_by_both_sources_is_warning(self):
+        from price_verification import check_run
+        checked=check_run(self.db,self.prices['id'],self.independent_references({'AAPL':'2000000'}),STAMP)
+        self.assertEqual(checked['status'],'MISMATCH')
+        self.assertEqual(checked['closing_price_status'],'VERIFIED')
+        self.assertEqual(checked['liquidity_status'],'PASS')
+        result=review(self.db,self.q,clock=STAMP)
+        self.assertEqual(result['outcome'],'CONDITIONAL');self.assertEqual(result['violations'],[])
+        self.assertTrue(result['warnings']);self.assertFalse(result['volume_signal_eligible'])
+        self.assertFalse(result['decision_eligible'])
+        self.assertEqual(result,review(self.db,self.q,clock=STAMP))
+
+    def test_reference_liquidity_below_floor_still_rejects(self):
+        from price_verification import check_run
+        check_run(self.db,self.prices['id'],self.independent_references({'AAPL':'1000'}),STAMP)
+        result=review(self.db,self.q,clock=STAMP)
+        self.assertEqual(result['outcome'],'REJECT')
+        self.assertIn('XNGS:AAPL:LIQUIDITY_NOT_ESTABLISHED_ACROSS_SOURCES',result['violations'])
+
+    def test_reference_lower_threshold_cannot_replace_approved_floor(self):
+        from price_verification import check_run
+        check_run(self.db,self.prices['id'],self.independent_references({'AAPL':'1000'},floor='1'),STAMP)
+        result=review(self.db,self.q,clock=STAMP)
+        self.assertEqual(result['outcome'],'REJECT')
+        self.assertIn('XNGS:AAPL:LIQUIDITY_NOT_ESTABLISHED_ACROSS_SOURCES',result['violations'])
+
+    def test_benchmark_volume_cannot_block_price_only_comparison(self):
+        from price_verification import check_run
+        check_run(self.db,self.prices['id'],self.independent_references({'SPY':'1'}),STAMP)
+        result=review(self.db,self.q,clock=STAMP)
+        self.assertEqual(result['outcome'],'CONDITIONAL')
+        self.assertTrue(result['warnings']);self.assertEqual(result['violations'],[])
+
     def test_new_independent_disagreement_replaces_previous_conditional(self):
         from price_verification import reference_from_csv,check_run,fingerprint
         from engine import digest

@@ -79,6 +79,16 @@ class IndependentPriceTests(unittest.TestCase):
         self.db.execute("UPDATE price_reference_checks SET payload='{}'");self.db.commit()
         self.assertRaises(ValueError,latest_check,self.db,self.run['id'],STAMP)
 
+    def test_liquidity_proof_must_remain_bound_to_last_sessions(self):
+        for mutation in ('wrong_window','changed_input'):
+            refs=copy.deepcopy(self.refs);ref=refs[0]
+            if mutation=='wrong_window':
+                ref['liquidity_evidence']['session_dates']=list(reversed(ref['liquidity_evidence']['session_dates']))
+            else:
+                ref['records'][max(ref['records'])]['volume_sha256']='0'*64
+            ref['id']=digest({k:v for k,v in ref.items() if k!='id'})
+            self.assertRaises(ValueError,check_run,self.db,self.run['id'],refs,STAMP)
+
     def test_csv_headers_duplicates_and_source_identity_fail(self):
         row=b'Date,Close/Last,Volume,Open,High,Low\n12/14/2026,100,1000,99,101,98\n'
         url='https://www.nasdaq.com/market-activity/stocks/aapl/historical'

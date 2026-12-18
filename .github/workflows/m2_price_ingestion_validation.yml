@@ -1,5 +1,5 @@
 name: M2 approved rules and source readiness validation
-# Reconcile Nasdaq fingerprints and show separate price/volume failures; no market values exported.
+# Require corroborated prices and the approved liquidity floor; volume equality remains diagnostic.
 on:
   push:
     branches: [m2-1a-sec-validation]

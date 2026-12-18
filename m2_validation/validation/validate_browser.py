@@ -81,18 +81,25 @@ async def run():
                 assert 'RESEARCH ONLY' in body and 'SYNTHETIC FIXTURE' in body
                 assert 'Hosted research unavailable' in body
                 # Exercise mismatch presentation with a clearly synthetic API response.
+                supported_liquidity=False
                 async def synthetic_mismatch(route):
-                    await route.fulfill(json={'status':'CURRENT','current_outcome':'REJECT','record':{
-                        'reason':'Independent price or trading-volume check failed',
+                    await route.fulfill(json={'status':'CURRENT','current_outcome':'CONDITIONAL' if supported_liquidity else 'REJECT','record':{
+                        'reason':'Liquidity supported; volume warning retained' if supported_liquidity else 'Independent price or trading-volume check failed',
                         'window':{'expires_at':datetime.now(timezone.utc).isoformat()},
-                        'source_prices':{'independent_comparison':{'status':'MISMATCH','instruments':[{
+                        'source_prices':{'independent_comparison':{'status':'MISMATCH','volume_signal_eligible':False,'instruments':[{
                             'instrument':'XNGS:AAPL','sessions_checked':84,
                             'close_mismatch_sessions':[], 'volume_mismatch_sessions':['2026-12-17'],
+                            'liquidity':{'status':'PASS' if supported_liquidity else 'UNVERIFIED','sessions':20},
                             'missing_reference_sessions':[]}]}}}})
                 await page.route('**/api/v1/paper-source-review',synthetic_mismatch)
                 await page.reload(wait_until='domcontentloaded')
                 await page.get_by_text('Independent daily-data comparison: mismatch',exact=True).wait_for()
                 await page.get_by_text('XNGS:AAPL · Closing prices matched 84/84 · Trading volumes matched 83/84',exact=True).wait_for()
+                supported_liquidity=True
+                await page.reload(wait_until='domcontentloaded')
+                await page.get_by_text('Source paper review: CONDITIONAL · current',exact=True).wait_for()
+                await page.get_by_text('XNGS:AAPL · Both sources meet the approved liquidity floor over the same 20 sessions.',exact=True).wait_for()
+                await page.get_by_text('Volume differences remain recorded. Volume-based signals are disabled.',exact=True).wait_for()
                 await page.screenshot(path=str(ROOT/'ui_desktop.png'),full_page=True)
                 await page.set_viewport_size({'width':390,'height':844})
                 await page.screenshot(path=str(ROOT/'ui_mobile.png'),full_page=True)
@@ -127,7 +134,7 @@ async def run():
             assert not errors,errors
             report=dict(status='PASS',desktop=True,mobile=True,mode_visible=True,source_failure_visible=True,
                         practice_account=True,approved_rules_visible=True,synthetic_example_collapsed_by_default=True,
-                        independent_mismatch_visible=True,mismatch_display_data='SYNTHETIC_API_RESPONSE',
+                        independent_mismatch_visible=True,liquidity_warning_visible=True,mismatch_display_data='SYNTHETIC_API_RESPONSE',
                         evidence_links=True,token_flow=True,token_not_persisted_in_browser=True,
                         page_errors=errors,horizontal_overflow=False,browser_version=browser.version,
                         data_mode='SYNTHETIC_FIXTURE',public_app_deployed=False)

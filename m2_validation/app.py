@@ -8,7 +8,7 @@ from demo import run
 from sec_adapter import init_sec,summary
 ROOT=Path(__file__).parent
 DB=Path(os.environ.get('M2_DB',str(ROOT/'research.sqlite')))
-app=FastAPI(title='Trading desk — M2 research',version='0.21',docs_url=None,redoc_url=None)
+app=FastAPI(title='Trading desk — M2 research',version='0.22',docs_url=None,redoc_url=None)
 from security import ResearchBoundary
 app.add_middleware(ResearchBoundary)
 

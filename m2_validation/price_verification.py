@@ -16,7 +16,8 @@ from urllib.parse import urlparse
 from engine import canonical, dec, digest, iso
 from price_adapter import identity, parse, provider_ready_sessions
 
-VERSION = 'independent-price-check-1'
+VERSION = 'independent-price-check-2'
+LIQUIDITY_METHOD = 'MEAN_UNADJUSTED_CLOSE_TIMES_VOLUME'
 
 
 def fingerprint(instrument, session, field, value):
@@ -46,7 +47,8 @@ def validate_source_identity(instrument, source_url):
     return dict(symbol=symbol, mic=mic, currency='USD')
 
 
-def reference_from_csv(content, instrument, source_url, captured_at):
+def reference_from_csv(content, instrument, source_url, captured_at,
+                       liquidity_sessions=20, liquidity_floor_usd='50000000'):
     """Operator import of a downloaded Nasdaq CSV, not a second collector."""
     item = validate_source_identity(instrument, source_url)
     stamp = iso(captured_at)
@@ -55,7 +57,9 @@ def reference_from_csv(content, instrument, source_url, captured_at):
     reader = csv.DictReader(io.StringIO(content.decode('utf-8-sig')))
     if reader.fieldnames != ['Date', 'Close/Last', 'Volume', 'Open', 'High', 'Low']:
         raise ValueError('Unexpected reference columns')
-    records = {}
+    if type(liquidity_sessions) is not int or not 1 <= liquidity_sessions <= 370 or dec(liquidity_floor_usd) <= 0:
+        raise ValueError('Invalid liquidity comparison policy')
+    records, dollar_volume = {}, {}
     for row in reader:
         if len(records) >= 370 or None in row:
             raise ValueError('Reference row budget or shape')
@@ -67,17 +71,25 @@ def reference_from_csv(content, instrument, source_url, captured_at):
             field + '_sha256': fingerprint(instrument, session, field, clean(row[column]))
             for field, column in [('close', 'Close/Last'), ('volume', 'Volume')]
         }
+        dollar_volume[session] = dec(clean(row['Close/Last'])) * dec(clean(row['Volume']))
     if not records:
         raise ValueError('Empty reference')
     expected = provider_ready_sessions(item, min(records), max(records), captured_at)
     if set(expected) != set(records):
         raise ValueError('Incomplete reference calendar')
+    days = sorted(records)[-liquidity_sessions:]
+    liquidity = dict(method=LIQUIDITY_METHOD, sessions=liquidity_sessions,
+        floor_usd=str(dec(liquidity_floor_usd)), session_dates=days,
+        reference_pass=(sum(dollar_volume[d] for d in days)/liquidity_sessions >= dec(liquidity_floor_usd))
+                       if len(days)==liquidity_sessions else None,
+        input_fingerprints_sha256=digest([[d, records[d]] for d in days]))
     payload = dict(schema_version=VERSION, instrument=instrument, currency='USD',
                    source='NASDAQ_HISTORICAL_QUOTES_CSV', source_url=source_url,
                    captured_at=stamp.isoformat(), source_file_sha256=hashlib.sha256(content).hexdigest(),
                    capture_method='OPERATOR_DOWNLOAD_FROM_RENDERED_SOURCE_PAGE',
                    normalization='CLOSE_CENTS_HALF_UP_AND_INTEGER_VOLUME',
                    records=dict(sorted(records.items())),
+                   liquidity_evidence=liquidity,
                    adjustment_semantics_verified=False, upstream_independence_verified=False)
     return dict(id=digest(payload), **payload)
 
@@ -109,6 +121,16 @@ def validate_reference(reference, asof):
     available = provider_ready_sessions(item, min(records), max(records), reference['captured_at'])
     if not set(records) <= set(available):
         raise ValueError('Reference contains unavailable sessions')
+    proof = reference.get('liquidity_evidence', {})
+    n = proof.get('sessions')
+    if (proof.get('method') != LIQUIDITY_METHOD or type(n) is not int or not 1 <= n <= 370
+        or dec(proof.get('floor_usd', '0')) <= 0):
+        raise ValueError('Invalid reference liquidity policy')
+    days = sorted(records)[-n:]
+    if (proof.get('session_dates') != days
+        or proof.get('input_fingerprints_sha256') != digest([[d,records[d]] for d in days])
+        or (type(proof.get('reference_pass')) is not bool if len(days)==n else proof.get('reference_pass') is not None)):
+        raise ValueError('Reference liquidity evidence is not bound to its window')
     return reference
 
 
@@ -169,20 +191,36 @@ def check_run(db, run_id, references, asof):
             for field in failures:
                 if bar[field] is None or fingerprint(instrument,session,field,bar[field]) != reference['records'][session][field+'_sha256']:
                     failures[field].append(session)
+        proof = reference['liquidity_evidence']
+        n = proof['sessions']; days = sorted(bars)[-n:]
+        aligned = len(days)==n and days==proof['session_dates']
+        provider_pass = None
+        if aligned and all(bars[d]['volume'] is not None for d in days):
+            provider_pass = sum(dec(bars[d]['close'])*dec(bars[d]['volume']) for d in days)/n >= dec(proof['floor_usd'])
+        liquidity = dict(method=LIQUIDITY_METHOD, sessions=n, floor_usd=proof['floor_usd'],
+            session_dates=days, aligned_window=aligned, reference_pass=proof['reference_pass'],
+            provider_pass=provider_pass,
+            status='UNVERIFIED' if not aligned or provider_pass is None or proof['reference_pass'] is None
+                   else 'PASS' if provider_pass and proof['reference_pass'] else 'FAIL')
         result.append(dict(instrument=instrument,reference_id=reference['id'],
             source_url=reference['source_url'],reference_captured_at=reference['captured_at'],
             sessions_checked=len(bars)-len(absent),first_session=min(bars),last_session=max(bars),
             missing_reference_sessions=absent,close_mismatch_sessions=sorted(failures['close']),
             volume_mismatch_sessions=sorted(failures['volume']),
+            closing_price_status='MISMATCH' if failures['close'] else 'INCOMPLETE' if absent else 'VERIFIED',
+            liquidity=liquidity, volume_signal_eligible=False,
             status='MISMATCH' if any(failures.values()) else 'INCOMPLETE' if absent else 'EXACT_MATCH'))
     if seen != {(i,a) for i in refs for a in ('none','all')}:
         raise ValueError('Incomplete source snapshot scope')
     payload = dict(schema_version=VERSION,run_id=run_id,checked_at=cutoff.isoformat(),
         status='EXACT_MATCH' if all(r['status']=='EXACT_MATCH' for r in result) else 'MISMATCH' if any(r['status']=='MISMATCH' for r in result) else 'INCOMPLETE',
         instruments=sorted(result,key=lambda r:r['instrument']),provider_lineage=sorted(lineage),
+        closing_price_status='VERIFIED' if all(r['closing_price_status']=='VERIFIED' for r in result) else 'UNVERIFIED',
+        liquidity_status='PASS' if all(r['liquidity']['status']=='PASS' for r in result) else 'UNVERIFIED',
+        volume_signal_eligible=False,
         reference_ids=sorted(r['id'] for r in references),decision_eligible=False,
         adjustment_semantics_verified=False,total_return_verified=False,
-        scope='Dated close/volume cross-check; exact cents and integer units, not a statistical tolerance',
+        scope='Exact closing-price/volume diagnostics plus separate same-window liquidity-floor checks; no volume tolerance inferred',
         market_values_exported=False,upstream_independence_verified=False)
     rid = digest(payload)
     init_checks(db)

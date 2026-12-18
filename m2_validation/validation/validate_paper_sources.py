@@ -96,7 +96,7 @@ def exercise_practice_limits(db,stamp):
 def run():
     stamp=datetime.now(timezone.utc).isoformat()
     end=iso(stamp).date();start=end-timedelta(days=120)
-    report=dict(schema_version='0.21',status='FAILED',started_at=stamp,
+    report=dict(schema_version='0.22',status='FAILED',started_at=stamp,
                 scope='Actual source adapters and limit plumbing; no investment decision',
                 mode='SOURCE_NON_DISPLAY_TEST',decision_eligible=False,execution_authorized=False,
                 raw_prices_retained=False,raw_prices_displayed=False,
@@ -192,10 +192,17 @@ def run():
             and report['source_bars_remain_ineligible'] and not report['persistent_database_files'])
     source_checks=report['approved_rules_source_review']
     passed=passed and all(source_checks[k] for k in ('repeat_did_not_extend_deadline','stale_inputs_rejected','expiry_rejects_proposal','receipt_readback','original_account_unchanged'))
-    expected_outcome='CONDITIONAL' if report['independent_price_comparison']['status']=='EXACT_MATCH' else 'REJECT'
+    independent=report['independent_price_comparison']
+    price_and_liquidity_pass=(independent['closing_price_status']=='VERIFIED'
+        and all(r['liquidity']['status']=='PASS' for r in independent['instruments']
+                if r['instrument'] in ('XNGS:AAPL','XNYS:XOM')))
+    expected_outcome='CONDITIONAL' if price_and_liquidity_pass else 'REJECT'
     passed=passed and source_checks['record']['outcome']==expected_outcome and not source_checks['record']['decision_eligible']
     report['operational_checks']='PASS' if passed else 'FAIL'
-    passed=passed and report['independent_price_comparison']['status']=='EXACT_MATCH'
+    passed=passed and price_and_liquidity_pass
+    report['volume_signal_eligible']=False
+    report['full_volume_reconciliation']=independent['status']=='EXACT_MATCH'
+    report['price_and_liquidity_acceptance']='PASS' if price_and_liquidity_pass else 'FAIL'
     report['status']='PASS' if passed else 'PARTIAL'
     report['completed_at']=datetime.now(timezone.utc).isoformat()
     if numeric_price_values_present(report):raise RuntimeError('Refusing to export market values')
