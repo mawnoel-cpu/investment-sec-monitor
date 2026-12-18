@@ -43,3 +43,23 @@ jobs:
             exit 1
           fi
           python m2_validation/source_writer.py
+
+  refresh_private_packet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r m2_validation/requirements.txt
+      - name: Collect new SEC originals and completed daily prices into existing private packet
+        working-directory: m2_validation
+        env:
+          PYTHONPATH: ${{ github.workspace }}/m2_validation
+          SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+          M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
+        run: |
+          test -n "$SEC_CONTACT_EMAIL" && test -n "$TWELVE_DATA_API_KEY" && test -n "$M2_COLLECTOR_DATABASE_URL" || { echo 'BLOCKED: missing source credentials'; exit 1; }
+          python validation/complete_sources.py
