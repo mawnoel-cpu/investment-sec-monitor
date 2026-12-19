@@ -112,6 +112,14 @@ def run():
         columns=[x[1] for x in db.execute('PRAGMA table_info('+table+')')]
         records=[list(x) for x in db.execute('SELECT * FROM '+table)]
         if records:tables[table]=dict(columns=columns,rows=records)
+    # The private store enforces 25 MB. Keep full selected 10-K/10-Q
+    # originals and their independent reviews; omit repeated text from
+    # ancillary insider/8-K documents while retaining original URLs/hashes.
+    # These ancillary documents are provenance, not parsed financial facts.
+    for item in documents:
+        if item['form'] not in ('10-K','10-Q','10-K/A','10-Q/A'):
+            item['text']=''
+            item['exhibits']=[]
     packet=dict(schema_version=1,asof=datetime.now(timezone.utc).isoformat(),sec_run=sec,
                 price_run=prices,tables=tables,documents=documents,review_errors=errors)
     packet_id=put('source_packet','m2-current',packet)
