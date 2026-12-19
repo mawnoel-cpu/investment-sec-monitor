@@ -31,6 +31,12 @@ def analyse(db,packet):
                 "SELECT payload FROM sec_filings WHERE mode='SOURCE' AND cik=?",(cik,))]
             annuals=[f for f in filings if f['form']=='10-K' and f['filed']<=asof[:10]]
             quarters=[f for f in filings if f['form']=='10-Q' and f['filed']<=asof[:10]]
+            annual_cik=cik
+            if ticker=='XOM' and not annuals:
+                predecessor=[json.loads(row[0]) for row in db.execute(
+                    "SELECT payload FROM sec_filings WHERE mode='SOURCE' AND cik=?",(XOM_LINEAGE['predecessor_cik'],))]
+                annuals=[f for f in predecessor if f['form']=='10-K' and f['filed']<=asof[:10] and f['report_period']<'2026-07-01']
+                if annuals:annual_cik=XOM_LINEAGE['predecessor_cik']
             if not annuals or not quarters:
                 missing=','.join(x for x,found in (('10-K',annuals),('10-Q',quarters)) if not found)
                 raise ValueError('Missing verified '+missing+' for SEC CIK '+cik+'; do not combine predecessor and successor filings without independently verified lineage and comparable accounting periods')
@@ -38,14 +44,14 @@ def analyse(db,packet):
             quarter=max(quarters,key=lambda f:(f['report_period'],f['filed']))
             latest=max((annual,quarter),key=lambda f:(f['report_period'],f['filed']))
             try:
-                valuation=trailing_valuation(db,cik,annual['accession'],latest['accession'],run_id,instrument,asof)
+                valuation=trailing_valuation(db,cik,annual['accession'],latest['accession'],run_id,instrument,asof,annual_cik=annual_cik)
             except ValueError as exc:
                 raise ValueError('Annual '+annual['accession']+' / latest '+latest['accession']+': '+str(exc)) from exc
             stress=financial_stress(db,cik,latest['accession'],asof,mode='SOURCE')
             start=valuation['latest_ytd_start'] or valuation['period_start']
             diagnostics=diagnose(db,cik,latest['accession'],asof,start,mode='SOURCE')
             metrics=valuation['metrics']
-            output[instrument]={'status':'ASSESSED','annual_accession':annual['accession'],
+            output[instrument]={'status':'ASSESSED','annual_accession':annual['accession'],'annual_cik':annual_cik,
                 'latest_accession':latest['accession'],'period_end':valuation['period_end'],
                 'price_session':valuation['price_session'],'valuation':metrics,
                 'cash_flow':diagnostics['metrics'],'balance_sheet':{
