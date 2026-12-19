@@ -2,7 +2,7 @@ name: M2.1f bounded source ingestion
 on:
   push:
     branches: [m2-1a-sec-validation]
-    paths: [.github/workflows/m2_source_ingestion.yml, m2_validation/validation/complete_sources.py, m2_validation/price_adapter.py, m2_validation/sec_adapter.py, m2_validation/valuation.py, m2_validation/validation/build_financial_analysis.py, m2_validation/tests/test_source_financial_analysis.py]
+    paths: [.github/workflows/m2_source_ingestion.yml, m2_validation/validation/complete_sources.py, m2_validation/price_adapter.py, m2_validation/sec_adapter.py, m2_validation/valuation.py, m2_validation/filing_verification.py, m2_validation/validation/build_financial_analysis.py, m2_validation/tests/test_source_financial_analysis.py]
 concurrency:
   group: m2-source-ingestion-${{ github.ref }}
   cancel-in-progress: false
