@@ -37,7 +37,10 @@ def analyse(db,packet):
             annual=max(annuals,key=lambda f:(f['report_period'],f['filed']))
             quarter=max(quarters,key=lambda f:(f['report_period'],f['filed']))
             latest=max((annual,quarter),key=lambda f:(f['report_period'],f['filed']))
-            valuation=trailing_valuation(db,cik,annual['accession'],latest['accession'],run_id,instrument,asof)
+            try:
+                valuation=trailing_valuation(db,cik,annual['accession'],latest['accession'],run_id,instrument,asof)
+            except ValueError as exc:
+                raise ValueError('Annual '+annual['accession']+' / latest '+latest['accession']+': '+str(exc)) from exc
             stress=financial_stress(db,cik,latest['accession'],asof,mode='SOURCE')
             start=valuation['latest_ytd_start'] or valuation['period_start']
             diagnostics=diagnose(db,cik,latest['accession'],asof,start,mode='SOURCE')
