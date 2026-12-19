@@ -385,8 +385,15 @@ def verified_facts(db,cik,accession,asof):
             raise ValueError('Original review lineage mismatch')
         if review['status']=='COMPLETE' and not review['issues'] and reconcile(review,reported)==review['reconciliation']:
             valid.append(review)
-    if len(valid)!=1 or not reported:raise ValueError('One reconciled original source report required')
-    review=valid[0]
+    if not valid or not reported:raise ValueError('One reconciled original source report required')
+    # A source packet and an independently repaired original may both provide
+    # valid receipts for the same accession. Accept only if their verified
+    # numeric fact sets agree; retain deterministic latest-review lineage.
+    if len(valid)>1:
+        fact_hashes={digest(v['facts']) for v in valid}
+        if len(fact_hashes)!=1:
+            raise ValueError('Conflicting independently reconciled originals for accession')
+    review=max(valid,key=lambda v:(v['retrieved_at'],v['id']))
     if review['reconciliation']['missing'] or review['reconciliation']['conflicting']:raise ValueError('Unreconciled original facts')
     return filing,list(review['facts'].values()),review['id']
 
