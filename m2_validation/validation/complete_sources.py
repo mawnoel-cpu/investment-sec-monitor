@@ -94,7 +94,12 @@ def run():
             try:
                 checked=verify_filing(db,'0000034088',filing['accession'])
                 reviews.append({k:checked[k] for k in ('id','cik','accession','status','reconciliation')})
-                documents.append({**document(client,filing),'cik':'0000034088','ticker':'XOM'})
+                # Keep the independently verified original receipt and its
+                # content hash, not a duplicate megabyte-scale text body.
+                # This packet is capped at 25 MB by the existing store.
+                original=document(client,filing)
+                original['text']=''
+                documents.append({**original,'cik':'0000034088','ticker':'XOM'})
             except Exception as exc:
                 errors.append(dict(ticker='XOM',accession=filing['accession'],stage='predecessor_original',error=type(exc).__name__))
     finally:client.close()
