@@ -49,7 +49,7 @@ def annual_valuation(db,cik,accession,run_id,instrument,asof,start,*,mode='FIXTU
     return {'mode':mode,'decision_eligible':False,'cik':cik,'accession':accession,'run_id':run_id,'snapshot_id':sid,'period_start':start,'period_end':str(end),'price_session':last,'raw_close':str(price),'metrics':{k:str(v) if v is not None else None for k,v in metrics.items()},'missing_metrics':[k for k,v in metrics.items() if v is None],'historical_comparison':'UNASSESSED','sector_comparison':'UNASSESSED','note':'Annual reported-period proxies, not TTM. Weighted diluted shares are not current outstanding shares. Split reconciliation unverified; no fair-value or trading inference.'}
 
 
-def trailing_valuation(db,cik,annual_accession,latest_accession,run_id,instrument,asof):
+def trailing_valuation(db,cik,annual_accession,latest_accession,run_id,instrument,asof,*,annual_cik=None):
     """Current SOURCE TTM proxies from original reconciled annual/YTD facts.
 
     Annual + current YTD - comparable prior YTD. EPS is an additive reported-EPS
@@ -57,15 +57,20 @@ def trailing_valuation(db,cik,annual_accession,latest_accession,run_id,instrumen
     today's close. Neither measure is a forecast or a fair-value conclusion.
     """
     from filing_verification import verified_facts
-    annual,af,aid=verified_facts(db,cik,annual_accession,asof)
+    annual_cik=annual_cik or cik
+    if annual_cik!=cik and not (annual_cik=='0000034088' and cik=='0002115436' and instrument=='XNYS:XOM'):
+        raise ValueError('Unapproved cross-registrant financial combination')
+    annual,af,aid=verified_facts(db,annual_cik,annual_accession,asof)
     latest,lf,lid=verified_facts(db,cik,latest_accession,asof)
+    if annual_cik!=cik and not (annual['report_period']<'2026-07-01' and latest['report_period']>='2026-07-01'):
+        raise ValueError('XOM predecessor/successor accounting-period boundary mismatch')
     if annual['form']!='10-K':raise ValueError('Annual 10-K required')
     ae=annual['report_period'];le=latest['report_period']
     if not 0<=(iso(asof).date()-date.fromisoformat(le)).days<=140:raise ValueError('Latest financial period stale')
     starts={r['start'] for r in af if r['tag']=='NetCashProvidedByUsedInOperatingActivities' and r['end']==ae and r['start'] and 350<=(date.fromisoformat(ae)-date.fromisoformat(r['start'])).days+1<=380}
     if len(starts)!=1:raise ValueError('One full annual cash-flow period required')
     start=starts.pop()
-    result=annual_valuation(db,cik,annual_accession,run_id,instrument,asof,start,mode='SOURCE')
+    result=annual_valuation(db,annual_cik,annual_accession,run_id,instrument,asof,start,mode='SOURCE')
     units={'EarningsPerShareDiluted':'USD/shares','WeightedAverageNumberOfDilutedSharesOutstanding':'shares',
            'NetCashProvidedByUsedInOperatingActivities':'USD','PaymentsToAcquirePropertyPlantAndEquipment':'USD','PaymentsToAcquireProductiveAssets':'USD',
            'RevenueFromContractWithCustomerExcludingAssessedTax':'USD','Revenues':'USD','SalesRevenueNet':'USD',
