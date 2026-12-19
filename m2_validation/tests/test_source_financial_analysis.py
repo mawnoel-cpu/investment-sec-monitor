@@ -12,6 +12,11 @@ class FinancialAnalysisTests(unittest.TestCase):
   self.assertTrue(all(x['status']=='BLOCKED' for x in report['companies'].values()))
   self.assertFalse(report['decision_eligible'])
   self.assertFalse(report['execution_authorized'])
+  xom=report['companies']['XNYS:XOM']
+  self.assertEqual(xom['required_reconciliation']['predecessor_cik'],'0000034088')
+  self.assertEqual(xom['required_reconciliation']['successor_cik'],'0002115436')
+  self.assertEqual(xom['required_reconciliation']['effective_date'],'2026-07-01')
+  self.assertEqual(xom['status'],'BLOCKED')
  def test_capex_alias_and_annual_metric_contract(self):
   from sec_adapter import TAGS
   import inspect
