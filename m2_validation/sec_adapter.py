@@ -82,7 +82,13 @@ def init_sec(db):
     ''')
 
 def parse_filings(data,ticker,cik,since,fetched):
-    if str(data['cik']).zfill(10)!=cik or ticker not in data['tickers']: raise ValueError('issuer CIK/ticker mismatch')
+    # The July 2026 XOM holding-company succession left the predecessor
+    # without the live ticker. Permit only this named historical SEC identity;
+    # never silently resolve arbitrary ticker/CIK mismatches.
+    historical_xom=(ticker=='XOM' and cik=='0000034088' and
+                    data.get('name')=='EXXON MOBIL CORP')
+    if str(data['cik']).zfill(10)!=cik or (ticker not in data['tickers'] and not historical_xom):
+        raise ValueError('issuer CIK/ticker mismatch')
     recent=data['filings']['recent']; older=data['filings'].get('files',[])
     required=('accessionNumber','form','filingDate','reportDate','primaryDocument','acceptanceDateTime')
     if any(not isinstance(recent.get(k),list) for k in required): raise ValueError('SEC columns missing')
