@@ -64,7 +64,12 @@ def run():
     db=connect(':memory:');init_reviews(db);init_prices(db)
     # Current annual and YTD reports, plus prior-year comparative periods.
     sec=collect(db,ISSUERS,(end-timedelta(days=850)).isoformat())
+    # Historical XOM is a distinct SEC registrant, collected under its own
+    # CIK; never rewrite successor records or merge unverified annual facts.
+    predecessor=collect(db,[{'ticker':'XOM','cik':'0000034088'}],(end-timedelta(days=850)).isoformat())
     reviews=[];documents=[];errors=[]
+    if predecessor['status']!='COMPLETE':
+        errors.append(dict(ticker='XOM',stage='predecessor',error='HISTORICAL_SEC_COLLECTION_INCOMPLETE'))
     client=SecClient(os.environ['SEC_CONTACT_EMAIL'])
     try:
         for issuer in ISSUERS:
@@ -82,6 +87,16 @@ def run():
                         checked=verify_filing(db,issuer['cik'],filing['accession']);reviews.append({k:checked[k] for k in ('id','cik','accession','status','reconciliation')})
                     documents.append({**document(client,filing),'cik':issuer['cik'],'ticker':issuer['ticker']})
                 except Exception as exc:errors.append(dict(ticker=issuer['ticker'],accession=filing['accession'],stage='original',error=type(exc).__name__))
+        # Verify predecessor annual originals separately, preserving their CIK.
+        old_rows=[json.loads(r[0]) for r in db.execute("SELECT payload FROM sec_filings WHERE mode='SOURCE' AND cik='0000034088'")]
+        old_annual=sorted((r for r in old_rows if r['form']=='10-K'),key=lambda r:(r['report_period'],r['filed']),reverse=True)
+        for filing in old_annual[:1]:
+            try:
+                checked=verify_filing(db,'0000034088',filing['accession'])
+                reviews.append({k:checked[k] for k in ('id','cik','accession','status','reconciliation')})
+                documents.append({**document(client,filing),'cik':'0000034088','ticker':'XOM'})
+            except Exception as exc:
+                errors.append(dict(ticker='XOM',accession=filing['accession'],stage='predecessor_original',error=type(exc).__name__))
     finally:client.close()
     print('M2_SOURCE_STAGE originals_complete',flush=True)
     # Personal/internal storage is permitted. Keep this packet private; the
