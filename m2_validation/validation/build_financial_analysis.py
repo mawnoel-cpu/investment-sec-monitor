@@ -26,7 +26,9 @@ def analyse(db,packet):
                 "SELECT payload FROM sec_filings WHERE mode='SOURCE' AND cik=?",(cik,))]
             annuals=[f for f in filings if f['form']=='10-K' and f['filed']<=asof[:10]]
             quarters=[f for f in filings if f['form']=='10-Q' and f['filed']<=asof[:10]]
-            if not annuals or not quarters:raise ValueError('Annual and quarterly originals required')
+            if not annuals or not quarters:
+                missing=','.join(x for x,found in (('10-K',annuals),('10-Q',quarters)) if not found)
+                raise ValueError('Missing verified '+missing+' for SEC CIK '+cik+'; do not combine predecessor and successor filings without independently verified lineage and comparable accounting periods')
             annual=max(annuals,key=lambda f:(f['report_period'],f['filed']))
             quarter=max(quarters,key=lambda f:(f['report_period'],f['filed']))
             latest=max((annual,quarter),key=lambda f:(f['report_period'],f['filed']))
