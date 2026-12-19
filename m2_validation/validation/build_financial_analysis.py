@@ -14,6 +14,11 @@ from financial_diagnostics import diagnose
 from validation.build_private_publication import restore
 
 ISSUERS={'AAPL':'0000320193','MSFT':'0000789019','XOM':'0002115436','CVX':'0000093410'}
+# Primary SEC evidence for XOM's July 2026 redomiciliation. This is a
+# lineage reference, NOT authorization to mix unreconciled financial facts.
+XOM_LINEAGE={'predecessor_cik':'0000034088','successor_cik':'0002115436',
+    'effective_date':'2026-07-01',
+    'sec_original':'https://www.sec.gov/Archives/edgar/data/2115436/000211543626000020/xom-20260930.htm'}
 MICS={'AAPL':'XNGS','MSFT':'XNGS','XOM':'XNYS','CVX':'XNYS'}
 
 def analyse(db,packet):
@@ -48,6 +53,10 @@ def analyse(db,packet):
                 'limitations':[valuation['note'],diagnostics['note'],stress['note']]}
         except (ValueError,KeyError,TypeError,ArithmeticError,IndexError) as exc:
             output[instrument]={'status':'BLOCKED','reason':str(exc)}
+            if ticker=='XOM':
+                output[instrument]['required_reconciliation']={**XOM_LINEAGE,
+                    'status':'PENDING_VERIFIED_PREDECESSOR_ANNUAL_AND_COMPARATIVE_YTD',
+                    'policy':'No mixed-CIK TTM valuation until each original and comparable period is verified'}
     return {'schema_version':1,'mode':'SOURCE_FINANCIAL_ANALYSIS',
         'source_packet_id':digest(packet),'source_asof':asof,
         'companies':output,'status':'COMPLETE' if all(v['status']=='ASSESSED' for v in output.values()) else 'PARTIAL',
