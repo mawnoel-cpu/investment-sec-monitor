@@ -1,0 +1,46 @@
+{
+  "schema_version": "M2_ETF_READINESS_1",
+  "recorded_date": "2026-12-20",
+  "experiment_id": "M2-ETF-TREND-001",
+  "base_repository": "mawnoel-cpu/investment-sec-monitor",
+  "base_branch": "m2-1a-sec-validation",
+  "base_commit": "faef182d1578c292f8de2333ecb4fe6969cf3599",
+  "scope": "ADDITIVE_OFFLINE_RESEARCH_EXTENSION",
+  "existing_component_blobs": {
+    "m2_validation/engine.py": "97465bd69507ccbc72c81a89801296a64a303e62",
+    "m2_validation/decision_policy.py": "3ea1a2c555be21bc6580775f94fbb57f7f89b962",
+    "m2_validation/paper_account.py": "0891ca513f3981fe1ad252c601c18971829613cf",
+    "m2_validation/price_adapter.py": "838f36d1d04c233c99a49e05b850e6b647199509",
+    "m2_validation/sector_strength.py": "a75b10d032336fa174948d9ec5c350245474f02d",
+    "m2_validation/return_verification.py": "389847e488a76d105a12c8a48652996652404e4f",
+    "m2_validation/source_decision.py": "cd038372c66aa030e630fef5a3ff1ae87d23e821"
+  },
+  "tests": {
+    "command": "python -m unittest discover -s m2_validation/tests -p test_etf_trend_replay.py -v",
+    "passed": 16,
+    "failed": 0,
+    "evidence": "SYNTHETIC_ARITHMETIC_AND_ISOLATION_ONLY",
+    "full_existing_suite_run": false
+  },
+  "historical_backtest": {
+    "status": "BLOCKED_DATA_QUALIFICATION",
+    "trials_run": 0,
+    "returns_claimed": false,
+    "reason": "No independently qualified long-term SPY raw-close/dividend/calendar export was available in the inspected workspace or tracked repository. Private Neon history was not queried.",
+    "required_next_step": "Provide or assemble a permitted historical export through the existing data route, qualify calendar/prices/actions, then run the frozen development and validation windows before unlocking held-out data."
+  },
+  "preservation": {
+    "change_kind": "FIVE_ADDED_FILES_ONLY",
+    "existing_account_policy_changed": false,
+    "collectors_changed": false,
+    "schedules_changed": false,
+    "database_writes": false,
+    "provider_calls": 0,
+    "new_runtime_dependencies": 0,
+    "new_subscriptions": 0
+  },
+  "paper_execution_authorized": false,
+  "live_execution_authorized": false,
+  "decision_eligible": false,
+  "research_decision": "CONDITIONAL_ON_QUALIFIED_HISTORY_AND_FROZEN_ACCEPTANCE_CRITERIA"
+}

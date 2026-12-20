@@ -1,0 +1,43 @@
+{
+  "schema_version": "M2_ETF_RESEARCH_1",
+  "experiment_id": "M2-ETF-TREND-001",
+  "version": 1,
+  "frozen_on": "2026-12-20",
+  "base_commit": "faef182d1578c292f8de2333ecb4fe6969cf3599",
+  "scope": "OFFLINE_RESEARCH_ONLY",
+  "instrument": "ARCX:SPY",
+  "currency": "USD",
+  "cash_return_percent": "0",
+  "signal": "FORWARD_TOTAL_RETURN_INDEX_ABOVE_200_SESSION_SMA",
+  "lookback_sessions": 200,
+  "decision_frequency": "LAST_COMPLETED_SESSION_OF_EACH_MONTH",
+  "execution": "FOLLOWING_SESSION_CLOSE",
+  "equal_to_average": "CASH",
+  "arms": ["BUY_HOLD", "FIXED_HALF_EQUITY", "TREND_FILTER"],
+  "cost_per_side_percent": "0.10",
+  "sensitivity_cost_per_side_percent": "0.25",
+  "cost_policy_source": "m2_validation/decision_policy.py:RULES",
+  "dividend_convention": "EX_DATE_CLOSE_REINVESTMENT_RESEARCH_INDEX",
+  "splits": "REJECT_UNTIL_VERIFIED_SPLIT_SUPPORT_EXISTS",
+  "periods": {
+    "development": ["2007-01-03", "2014-12-31"],
+    "validation": ["2015-01-02", "2020-12-31"],
+    "holdout": ["2021-01-04", "2025-12-31"],
+    "recent_diagnostic": ["2026-01-02", "2026-12-18"]
+  },
+  "minimum_prior_sessions": 200,
+  "promotion_criteria": {
+    "applies_separately_to": ["validation", "holdout"],
+    "required_cost_scenarios_percent": ["0.10", "0.25"],
+    "minimum_completed_round_trips": 5,
+    "maximum_cagr_shortfall_vs_buy_hold_percentage_points": "2.00",
+    "maximum_drawdown_ratio_vs_buy_hold": "0.80",
+    "minimum_sharpe_advantage_vs_buy_hold": "0.00",
+    "minimum_sharpe_advantage_vs_fixed_half_equity": "0.00",
+    "minimum_positive_total_return": true,
+    "qualification_required": true,
+    "result": "ELIGIBLE_FOR_REVIEW_ONLY_NEVER_AUTOMATIC_DEPLOYMENT"
+  },
+  "paper_execution_authorized": false,
+  "live_execution_authorized": false
+}
