@@ -1,6 +1,12 @@
 name: M2 approved rules and source readiness validation
 # Reproduce a qualified decision from privately stored source evidence.
 on:
+  pull_request:
+    branches: [m2-1a-sec-validation]
+    paths:
+      - '.github/workflows/m2_price_ingestion_validation.yml'
+      - '.github/workflows/m2_source_ingestion.yml'
+      - 'm2_validation/**'
   push:
     branches: [m2-1a-sec-validation]
     paths:
@@ -33,6 +39,7 @@ jobs:
           python -m playwright install --with-deps chromium
           python validation/validate_browser.py
       - name: Reproduce and publish the qualified private decision
+        if: github.event_name == 'push'
         env:
           SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
           M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
@@ -40,7 +47,7 @@ jobs:
         working-directory: m2_validation
         run: python validation/build_private_publication.py
       - name: Audit current source and decision age (non-authorizing)
-        if: always()
+        if: always() && github.event_name == 'push'
         env:
           M2_COLLECTOR_DATABASE_URL: ${{ secrets.M2_COLLECTOR_DATABASE_URL }}
           PYTHONPATH: ${{ github.workspace }}/m2_validation

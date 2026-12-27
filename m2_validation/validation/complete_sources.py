@@ -11,7 +11,7 @@ from engine import connect, digest
 from sec_adapter import collect, SecClient, url_filing
 from filing_verification import init_reviews, verify_filing
 from price_adapter import collect as collect_prices, init_prices
-from practice_store import put
+from practice_store import put, assert_available
 
 ISSUERS=[{'ticker':'AAPL','cik':'0000320193'}, {'ticker':'MSFT','cik':'0000789019'},
          {'ticker':'XOM','cik':'0002115436'}, {'ticker':'CVX','cik':'0000093410'}]
@@ -60,13 +60,14 @@ def document(client,filing):
     return out
 
 def run():
+    assert_available()
     stamp=datetime.now(timezone.utc);end=stamp.date();start=end-timedelta(days=120)
     db=connect(':memory:');init_reviews(db);init_prices(db)
-    # Current annual and YTD reports, plus prior-year comparative periods.
-    sec=collect(db,ISSUERS,(end-timedelta(days=850)).isoformat())
     # Historical XOM is a distinct SEC registrant, collected under its own
-    # CIK; never rewrite successor records or merge unverified annual facts.
+    # CIK. Collect it first: the final SEC run must describe the current
+    # universe, which source qualification checks against the latest run.
     predecessor=collect(db,[{'ticker':'XOM','cik':'0000034088'}],(end-timedelta(days=850)).isoformat())
+    sec=collect(db,ISSUERS,(end-timedelta(days=850)).isoformat())
     reviews=[];documents=[];errors=[]
     if predecessor['status']!='COMPLETE':
         errors.append(dict(ticker='XOM',stage='predecessor',error='HISTORICAL_SEC_COLLECTION_INCOMPLETE'))
@@ -94,11 +95,7 @@ def run():
             try:
                 checked=verify_filing(db,'0000034088',filing['accession'])
                 reviews.append({k:checked[k] for k in ('id','cik','accession','status','reconciliation')})
-                # Keep the independently verified original receipt and its
-                # content hash, not a duplicate megabyte-scale text body.
-                # This packet is capped at 25 MB by the existing store.
                 original=document(client,filing)
-                original['text']=''
                 documents.append({**original,'cik':'0000034088','ticker':'XOM'})
             except Exception as exc:
                 errors.append(dict(ticker='XOM',accession=filing['accession'],stage='predecessor_original',error=type(exc).__name__))
@@ -112,14 +109,8 @@ def run():
         columns=[x[1] for x in db.execute('PRAGMA table_info('+table+')')]
         records=[list(x) for x in db.execute('SELECT * FROM '+table)]
         if records:tables[table]=dict(columns=columns,rows=records)
-    # The private store enforces 25 MB. Keep full selected 10-K/10-Q
-    # originals and their independent reviews; omit repeated text from
-    # ancillary insider/8-K documents while retaining original URLs/hashes.
-    # These ancillary documents are provenance, not parsed financial facts.
-    for item in documents:
-        if item['form'] not in ('10-K','10-Q','10-K/A','10-Q/A'):
-            item['text']=''
-            item['exhibits']=[]
+    # The store compresses this packet losslessly. Preserve the bodies bound
+    # to text/document hashes, including later filings and earnings exhibits.
     packet=dict(schema_version=1,asof=datetime.now(timezone.utc).isoformat(),sec_run=sec,
                 price_run=prices,tables=tables,documents=documents,review_errors=errors)
     packet_id=put('source_packet','m2-current',packet)
