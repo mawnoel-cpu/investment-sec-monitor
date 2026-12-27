@@ -48,6 +48,7 @@ jobs:
           python m2_validation/source_writer.py
 
   refresh_private_packet:
+    needs: ingest
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -56,6 +57,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r m2_validation/requirements.txt
+      - name: Verify private storage and company-analysis regressions offline
+        working-directory: m2_validation
+        run: |
+          python -m unittest discover -s tests -p 'test_practice_store.py'
+          python -m unittest discover -s tests -p 'test_source_financial_analysis.py'
       - name: Collect new SEC originals and completed daily prices into existing private packet
         working-directory: m2_validation
         env:
